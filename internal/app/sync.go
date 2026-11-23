@@ -582,6 +582,10 @@ func syncMessage(err error) string {
 		return "这个地址返回的不是 MXDP/1 数据"
 	case errors.Is(err, mxdp.ErrNotFound):
 		return "这个地址没有开启 MXDP"
+	case errors.Is(err, mxdp.ErrServer):
+		return "产品数据接口出错（服务器 5xx），稍后再试"
+	case errors.Is(err, mxdp.ErrTooLarge):
+		return "产品数据接口返回的内容太大（超过 32 MB）"
 	case errors.Is(err, mxdp.ErrBadBase):
 		return "产品数据的地址必须是 https 开头（本地开发可以用 http://localhost）"
 	case errors.Is(err, mxdpsync.ErrNotBound):

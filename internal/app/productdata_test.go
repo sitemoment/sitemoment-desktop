@@ -183,6 +183,10 @@ func TestProductErrorsRequestsAI(t *testing.T) {
 	if _, err := p.ErrorDetail(ctx, site.ID, "e_cur"); err == nil || strings.Contains(err.Error(), mxdpTok) || !strings.Contains(err.Error(), "token 无效") {
 		t.Fatalf("401: %v", err)
 	}
+	srv.Fail(3, 502)
+	if _, err := p.ErrorDetail(ctx, site.ID, "e_cur"); err == nil || err.Error() != "产品数据接口出错（服务器 5xx），稍后再试" {
+		t.Fatalf("5xx: %v", err)
+	}
 	p.Secrets.Delete(mxdpTokenKey(site.ID))
 	if _, err := p.ErrorDetail(ctx, site.ID, "e_cur"); err == nil || !strings.Contains(err.Error(), "钥匙串") {
 		t.Fatalf("no token: %v", err)
