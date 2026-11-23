@@ -12,16 +12,17 @@ import { CollectorsPage } from "./pages/Collectors";
 import { HealthPage } from "./pages/Health";
 import { KeywordsPage } from "./pages/Keywords";
 import { OverviewPage } from "./pages/Overview";
+import { ProductPage } from "./pages/Product";
 import { ReportsPage } from "./pages/Reports";
 import { SettingsPage } from "./pages/Settings";
 import { TasksPage } from "./pages/Tasks";
 import { nextHumanRun, noticeTarget } from "./format";
 import type { Account, CollectorStats, HealthStatus, Info, Notice, RunView, Site, SiteHealth, SyncProgress, SyncStatus } from "./types";
 
-type Page = "overview" | "keywords" | "health" | "tasks" | "reports" | "collectors" | "settings";
+type Page = "overview" | "product" | "keywords" | "health" | "tasks" | "reports" | "collectors" | "settings";
 
 /** Rail and tab entries for the per-site pages, in order. */
-const sitePages: [Page, string, string][] = [["overview", "◧", "概览"], ["keywords", "⌕", "关键词"], ["health", "✚", "体检"], ["tasks", "☑", "任务"], ["reports", "▤", "报告"]];
+const sitePages: [Page, string, string][] = [["overview", "◧", "概览"], ["product", "◈", "产品"], ["keywords", "⌕", "关键词"], ["health", "✚", "体检"], ["tasks", "☑", "任务"], ["reports", "▤", "报告"]];
 
 export default function App() {
   const [account, setAccount] = useState<Account | null>(null);
@@ -172,6 +173,8 @@ export default function App() {
               onModelChanged={() => setModelRev((n) => n + 1)} />
           ) : !site ? (
             <div className="content"><div className="empty">还没有站点。<button className="btn primary" onClick={() => setAdding(true)}>添加第一个站点</button></div></div>
+          ) : page === "product" ? (
+            <ProductPage key={site.id} site={site} status={statuses[site.id]} paused={syncPaused} onChanged={reloadSites} />
           ) : page === "keywords" ? (
             <KeywordsPage key={site.id} site={site} account={account} onCreditsUsed={refreshAccount} />
           ) : page === "health" ? (

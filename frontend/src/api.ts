@@ -1,13 +1,14 @@
 import { Browser, Clipboard, Events, type CancellablePromise } from "@wailsio/runtime";
 import {
   AccountService, AgentService, BingService, CollectorService, GoogleService, HealthService, InfoService, KeywordService, ModelService, NoticeService,
-  OverviewService, ReportService, SiteService, SyncService, TaskService,
+  OverviewService, ProductService, ReportService, SiteService, SyncService, TaskService,
 } from "../bindings/github.com/sitemoment/sitemoment-desktop/internal/app";
 import type {
   Account, BingSite, CloudQuote, CollectorStats, CollectorView, Connection, FetchResult, GAProperty, HealthView, Info, KeywordKind, KeywordList,
   ModelSettings, NoticeList, Overview, PageFilter, PageList, Property, Report, RunView, SessionView, Site, SiteHealth, SiteProgress, SpendMode,
   SyncStatus, TaskView, Transcript,
 } from "./types";
+import type { ProductAI, ProductErrorDetail, ProductErrors, ProductEvents, ProductInfo, ProductRequests, ProductSummary } from "./types";
 import { Service as UpdateService } from "../bindings/github.com/sitemoment/sitemoment-desktop/internal/updates";
 import type { UpdateStatus } from "./types";
 import { NetworkService, NotifyService } from "../bindings/github.com/sitemoment/sitemoment-desktop/internal/app";
@@ -61,6 +62,16 @@ export const api = {
   setSyncPaused: (paused: boolean) => call<void>(SyncService.SetPaused(paused)),
   syncProgress: () => call<SiteProgress[]>(SyncService.Progress()),
   overview: (id: number, days: number) => call<Overview>(OverviewService.Get(id, days)),
+  // Product data (MXDP). The token goes to the keychain on the Go side and is never returned.
+  productInfo: (siteId: number) => call<ProductInfo>(ProductService.Info(siteId)),
+  connectProduct: (siteId: number, base: string, token: string) => call<ProductInfo>(ProductService.Connect(siteId, base, token)),
+  disconnectProduct: (siteId: number) => call<void>(ProductService.Disconnect(siteId)),
+  productSummary: (siteId: number, days: number) => call<ProductSummary>(ProductService.Summary(siteId, days)),
+  productEvents: (siteId: number, type: string, limit: number) => call<ProductEvents>(ProductService.Events(siteId, type, limit)),
+  productErrors: (siteId: number, days: number, allReleases: boolean) => call<ProductErrors>(ProductService.Errors(siteId, days, allReleases)),
+  productErrorDetail: (siteId: number, id: string) => call<ProductErrorDetail>(ProductService.ErrorDetail(siteId, id)),
+  productRequests: (siteId: number, days: number, orderBy: "5xx" | "p95") => call<ProductRequests>(ProductService.Requests(siteId, days, orderBy)),
+  productAI: (siteId: number, days: number) => call<ProductAI>(ProductService.AI(siteId, days)),
   keywords: (siteId: number, kind: "" | KeywordKind) => call<KeywordList>(KeywordService.List(siteId, kind)),
   addKeywords: (siteId: number, text: string, kind: KeywordKind) => call<number>(KeywordService.Add(siteId, text, kind)),
   updateKeyword: (id: number, kind: KeywordKind, notes: string) => call<void>(KeywordService.Update(id, kind, notes)),

@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { api, errText } from "../api";
-import { guessBingSite, guessGAProperty } from "../format";
-import type { BingSite, Connection, GAProperty, Site } from "../types";
+import { fmtDateTime, guessBingSite, guessGAProperty, scopesText } from "../format";
+import type { BingSite, Connection, GAProperty, ProductInfo, Site } from "../types";
 
 type Props = { site: Site; onChanged: () => void; onError: (msg: string) => void };
 
-/** The site's data sources: Search Console (bound on its own page), GA4 and Bing. */
+/** The site's data sources: Search Console (bound on its own page), GA4, Bing and product data (MXDP). */
 export function BindSources({ site, onChanged }: { site: Site; onChanged: () => void }) {
   const [err, setErr] = useState("");
   return (
@@ -17,8 +17,12 @@ export function BindSources({ site, onChanged }: { site: Site; onChanged: () => 
       </div>
       <BindGA site={site} onChanged={onChanged} onError={setErr} />
       <BindBing site={site} onChanged={onChanged} onError={setErr} />
+      <BindMXDP site={site} onChanged={onChanged} onError={setErr} />
       {err && <p className="error">{err}</p>}
-      <p className="src-note">GA4 和 Bing 的数据也只保存在这台电脑上。绑定后立即开始同步：GA4 回填 16 个月，Bing 只提供最近几个月。</p>
+      <p className="src-note">
+        GA4、Bing 和产品数据也只保存在这台电脑上。绑定后立即开始同步：GA4 回填 16 个月，Bing 只提供最近几个月；产品数据（MXDP）填产品地址和只读
+        token，token 存在系统钥匙串里。
+      </p>
     </section>
   );
 }
@@ -168,5 +172,86 @@ function BindBing({ site, onChanged, onError }: Props) {
       <button className="btn" onClick={() => setEditing(false)}>取消</button>
       <button className="btn primary" disabled={!account || !url} onClick={() => save(account, url)}>绑定并同步</button>
     </div>
+  );
+}
+
+/** The product data (MXDP) row: the product's address and a read token.
+ * The token is only sent to ProductService.Connect (which keeps it in the
+ * keychain); it is never shown again, and the field is cleared afterwards. */
+export function BindMXDP({ site, onChanged, onError }: Props) {
+  const [editing, setEditing] = useState(false);
+  const [info, setInfo] = useState<ProductInfo | null>(null);
+  const [base, setBase] = useState("");
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!site.mxdpBase) {
+      setInfo(null);
+      return;
+    }
+    let live = true;
+    api.productInfo(site.id).then((i) => live && setInfo(i)).catch((e) => live && onError(errText(e)));
+    return () => { live = false; };
+  }, [site.id, site.mxdpBase, onError]);
+
+  const close = () => { setEditing(false); setToken(""); };
+  const connect = async () => {
+    onError("");
+    setBusy(true);
+    try {
+      setInfo(await api.connectProduct(site.id, base, token));
+      close();
+      onChanged();
+    } catch (e) {
+      onError(errText(e));
+    } finally {
+      setToken("");
+      setBusy(false);
+    }
+  };
+  const disconnect = async () => {
+    onError("");
+    try {
+      await api.disconnectProduct(site.id);
+      setInfo(null);
+      onChanged();
+    } catch (e) {
+      onError(errText(e));
+    }
+  };
+
+  if (!editing) {
+    const p = info?.product;
+    return (
+      <div className="src-row">
+        <span className="src-name">产品数据（MXDP）</span>
+        {site.mxdpBase ? (
+          <span className="src-main">
+            <span>{p ? `${p.name || p.productId} · 版本 ${p.currentRelease || "—"}` : "读取产品信息…"}</span>
+            <small className="mono">{site.mxdpBase}{p ? ` · 权限：${scopesText(p.scopes)}` : ""}{info?.syncedAt ? ` · 同步于 ${fmtDateTime(info.syncedAt)}` : ""}</small>
+          </span>
+        ) : <span className="mono">未绑定</span>}
+        <span className="grow" />
+        <button className="btn" onClick={() => { setBase(site.mxdpBase || ""); setEditing(true); }}>{site.mxdpBase ? "更换" : "绑定"}</button>
+        {site.mxdpBase && <button className="btn" onClick={disconnect}>解绑</button>}
+      </div>
+    );
+  }
+  const ready = Boolean(base.trim() && token.trim()) && !busy;
+  return (
+    <>
+    <div className="src-row">
+      <span className="src-name">产品数据（MXDP）</span>
+      <input className="input" placeholder="产品地址，如 https://app.example.com" value={base} onChange={(e) => setBase(e.target.value)}
+        spellCheck={false} autoComplete="off" />
+      <input className="input" type="password" placeholder="MXDP token" value={token} onChange={(e) => setToken(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter" && ready) connect(); }} spellCheck={false} autoComplete="off" aria-label="MXDP token" />
+      <span className="grow" />
+      <button className="btn" onClick={close}>取消</button>
+      <button className="btn primary" disabled={!ready} onClick={connect}>{busy ? "连接中…" : "连接并同步"}</button>
+    </div>
+    {site.mxdpBase && <p className="hint">换成另一个地址会删掉这个站点在本机已有的产品数据；同一个地址只更新 token。</p>}
+    </>
   );
 }

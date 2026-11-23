@@ -26,7 +26,7 @@ export function OverviewPage({ site, status, paused, onChanged, onOpenHealth }: 
     let live = true;
     api.overview(site.id, days).then((o) => live && setOv(o)).catch((e) => live && setErr(errText(e)));
     return () => { live = false; };
-  }, [site.id, site.gscProperty, site.gaProperty, site.bingSite, days, status?.at]);
+  }, [site.id, site.gscProperty, site.gaProperty, site.bingSite, site.mxdpBase, days, status?.at]);
 
   const running = status?.state === "running";
   useEffect(() => {

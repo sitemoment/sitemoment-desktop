@@ -306,3 +306,31 @@ select.chip { padding: 2px 4px; }
 .privacy summary { cursor: pointer; color: var(--text-2); margin-top: 8px; }
 .privacy ul { margin: 6px 0; padding-left: 18px; color: var(--text-2); }
 .privacy li { margin: 4px 0; }
+
+/* product data (MXDP): data sources row and the 产品 page */
+.src-main { display: flex; flex-direction: column; min-width: 0; }
+.src-main small { color: var(--text-3); font-size: 11px; overflow-wrap: anywhere; user-select: text; }
+.src-row .input { min-width: 200px; flex: 1; }
+.row-top { margin: 0 0 8px; }
+.panel h2.sub-h { margin-top: 14px; }
+.qtable tr.click { cursor: pointer; }
+.qtable tr.on td { background: var(--surface-2); }
+.qtable tr.detail-row:hover td { background: none; }
+.err-cell { max-width: 520px; }
+.err-msg { display: block; overflow-wrap: anywhere; user-select: text; }
+.err-cell small { color: var(--text-3); font-size: 11px; overflow-wrap: anywhere; }
+.err-loc { font-size: 11px; color: var(--text-2); overflow-wrap: anywhere; user-select: text; }
+.err-detail { padding: 4px 0 8px 12px; border-left: 2px solid var(--line); user-select: text; }
+.err-detail dl { display: grid; grid-template-columns: 90px 1fr; gap: 4px 12px; margin: 0 0 8px; }
+.err-detail dt { color: var(--text-3); }
+.err-detail dd { margin: 0; overflow-wrap: anywhere; }
+.err-detail h3 { margin: 8px 0 4px; font-size: 11px; color: var(--text-3); font-weight: 600; display: flex; gap: 8px; }
+.sample summary { cursor: pointer; color: var(--text-2); font-size: 11px; padding: 3px 0; overflow-wrap: anywhere; }
+.stack { margin: 4px 0 8px; padding: 8px 10px; background: var(--surface-0); border: 1px solid var(--line); border-radius: 6px; font-family: var(--mono); font-size: 11px;
+  color: var(--text-2); white-space: pre; overflow: auto; max-height: 320px; }
+.event-list { list-style: none; margin: 0; padding: 0; }
+.event-list li { display: flex; gap: 10px; align-items: baseline; padding: 5px 0; border-top: 1px solid var(--line); }
+.ev-time { flex: none; color: var(--text-3); font-size: 11px; }
+.ev-title { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.ev-person { flex: none; color: var(--text-3); font-size: 11px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.event-list .tag { color: var(--text-2); border-color: var(--line); }

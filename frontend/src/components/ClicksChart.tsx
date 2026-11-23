@@ -5,7 +5,9 @@ import type { DayPoint } from "../types";
 const H = 200;
 const M = { l: 44, r: 52, t: 10, b: 24 };
 
-export function ClicksChart({ cur, prev }: { cur: DayPoint[]; prev: DayPoint[] }) {
+/** Daily values of this period against the one before; the value is
+ * DayPoint.clicks (other metrics map into it), label names it for screen readers. */
+export function ClicksChart({ cur, prev, label = "每日点击" }: { cur: DayPoint[]; prev: DayPoint[]; label?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(600);
   const [hover, setHover] = useState<number | null>(null);
@@ -48,7 +50,7 @@ export function ClicksChart({ cur, prev }: { cur: DayPoint[]; prev: DayPoint[] }
   return (
     <>
       <div className="chart-plot" ref={ref}>
-        <svg width={w} height={H} role="img" aria-label="每日点击：本期与上期">
+        <svg width={w} height={H} role="img" aria-label={`${label}：本期与上期`}>
           {ticks.map((v) => (
             <g key={v}>
               <line className="grid" x1={M.l} x2={w - M.r} y1={y(v)} y2={y(v)} />

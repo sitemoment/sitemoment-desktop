@@ -1,4 +1,6 @@
-import type { BingSite, GAProperty, KeywordKind, Metric, Outcome, Property, RunView, SliceProgress, SourceProgress, SyncProgress, SyncStatus, TaskStatus } from "./types";
+import type {
+  BingSite, GAProperty, KeywordKind, Metric, Outcome, Property, RunView, SliceProgress, SourceProgress, SyncProgress, SyncStatus, TaskStatus, Tile,
+} from "./types";
 
 export const fmtInt = (n: number) => Math.round(n).toLocaleString("en-US");
 
@@ -79,7 +81,9 @@ export function nextBackfillText(src: SourceProgress): string {
   return src.state === "回填中" && src.nextBackfillAt ? fmtTime(src.nextBackfillAt) : "—";
 }
 
-export type Delta = { text: string; up: boolean } | null;
+/** A period-over-period change: up is its direction (the arrow), good
+ * (when set) whether that is good news (the colour; defaults to up). */
+export type Delta = { text: string; up: boolean; good?: boolean } | null;
 
 /** Relative change of a metric where higher is better. */
 export function change(cur: number, prev: number): Delta {
@@ -209,3 +213,48 @@ export function noticeTarget(ref: string): "tasks" | "reports" | "health" | null
   const kind = ref.split(":")[0];
   return kind === "task" ? "tasks" : kind === "report" ? "reports" : kind === "crawl" ? "health" : null;
 }
+
+/** The KPI tile's source tag. */
+export const tileSource = (t: Tile) => (t.source === "ga" ? "GA4" : t.source === "bing" ? "Bing" : "产品");
+
+/** A tile's value: a percentage for ratios, otherwise a compact count. */
+export const tileValue = (t: Tile) => (t.unit === "pct" ? fmtPct(t.current) : fmtCompact(t.current));
+
+/** A tile's change against the period before: relative for counts, in
+ * percentage points for ratios; for errors and 5xx a drop is good. */
+export function tileDelta(t: Tile): Delta {
+  let d: Delta;
+  if (t.unit === "pct") {
+    if (t.noPrevious) return null;
+    const pt = (t.current - t.previous) * 100;
+    d = { text: `${Math.abs(pt).toFixed(2)} pt`, up: pt >= 0 };
+  } else {
+    d = change(t.current, t.previous);
+  }
+  if (d && t.lowerBetter) d = { ...d, good: !d.up || t.current === t.previous };
+  return d;
+}
+
+/** A latency in milliseconds: "950 ms", "2.5 s", "1.2 min". */
+export function fmtMs(ms: number): string {
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  if (ms < 60000) return `${(ms / 1000).toFixed(1)} s`;
+  return `${(ms / 60000).toFixed(1)} min`;
+}
+
+/** An error's code location: "file:line", the file alone without a line, "—" without a file. */
+export function codeLocation(file: string, line: number): string {
+  if (!file) return "—";
+  return line > 0 ? `${file}:${line}` : file;
+}
+
+/** The location in the repository: source_root joined to the file ("server/internal/a.go:12"). */
+export function repoLocation(sourceRoot: string, file: string, line: number): string {
+  if (!file) return "—";
+  const root = sourceRoot.replace(/^\/+|\/+$/g, "");
+  return codeLocation(root && !file.startsWith("/") ? `${root}/${file}` : file, line);
+}
+
+/** MXDP token scopes in Chinese. */
+const scopeNames: Record<string, string> = { people: "用户和事件", ops: "错误、接口、AI" };
+export const scopesText = (scopes: string[]) => (scopes.length ? scopes.map((s) => scopeNames[s] ?? s).join(" · ") : "—");

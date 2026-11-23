@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   change, coverageText, fmtBytes, fmtCompact, fmtCredits, fmtDate, fmtDateTime, fmtPct, guessBingSite, guessGAProperty, guessProperty, healthState,
   kdClass, metricNote, niceScale, nextBackfillText, nextHumanRun, noticeTarget, outcomeText, posChange, sliceLabel, sliceStateText, syncStatusLabel,
+  codeLocation, fmtMs, repoLocation, scopesText, tileDelta, tileSource, tileValue,
 } from "./format";
-import type { RunView, SliceProgress, SourceProgress, SyncStatus } from "./types";
+import type { RunView, SliceProgress, SourceProgress, SyncStatus, Tile } from "./types";
 
 describe("format", () => {
   it("compacts big numbers", () => {
@@ -178,5 +179,42 @@ describe("health, tasks and notices", () => {
     expect(nextBackfillText(backfilling)).toBe("08:00");
     expect(nextBackfillText(noSchedule)).toBe("—");
     expect(nextBackfillText(done)).toBe("—");
+  });
+});
+
+describe("product data formatting", () => {
+  const tile = (t: Partial<Tile>): Tile => ({ source: "mxdp", label: "", from: "", to: "", current: 0, previous: 0, daily: [], ...t });
+  it("formats tile values by unit", () => {
+    expect(tileValue(tile({ current: 12345 }))).toBe("12.3K");
+    expect(tileValue(tile({ current: 0.0099, unit: "pct" }))).toBe("0.99%");
+    expect(tileSource(tile({}))).toBe("产品");
+    expect(tileSource(tile({ source: "ga" }))).toBe("GA4");
+  });
+  it("colours a drop in errors as good news", () => {
+    expect(tileDelta(tile({ current: 120, previous: 100 }))).toEqual({ text: "+20.0%", up: true });
+    expect(tileDelta(tile({ current: 120, previous: 100, lowerBetter: true }))).toEqual({ text: "+20.0%", up: true, good: false });
+    expect(tileDelta(tile({ current: 50, previous: 100, lowerBetter: true }))).toEqual({ text: "-50.0%", up: false, good: true });
+    expect(tileDelta(tile({ current: 5, previous: 0, lowerBetter: true }))).toBeNull();
+  });
+  it("compares ratios in percentage points", () => {
+    expect(tileDelta(tile({ unit: "pct", lowerBetter: true, current: 0.012, previous: 0.002 }))).toEqual({ text: "1.00 pt", up: true, good: false });
+    expect(tileDelta(tile({ unit: "pct", lowerBetter: true, current: 0.001, previous: 0 }))).toEqual({ text: "0.10 pt", up: true, good: false });
+    expect(tileDelta(tile({ unit: "pct", current: 0.001, noPrevious: true }))).toBeNull();
+  });
+  it("formats latencies", () => {
+    expect(fmtMs(950)).toBe("950 ms");
+    expect(fmtMs(2500)).toBe("2.5 s");
+    expect(fmtMs(90000)).toBe("1.5 min");
+  });
+  it("marks the code location as file:line", () => {
+    expect(codeLocation("internal/api/usage.go", 203)).toBe("internal/api/usage.go:203");
+    expect(codeLocation("app.js", 0)).toBe("app.js");
+    expect(codeLocation("", 3)).toBe("—");
+    expect(repoLocation("apps/server-go/", "internal/a.go", 12)).toBe("apps/server-go/internal/a.go:12");
+    expect(repoLocation("", "internal/a.go", 12)).toBe("internal/a.go:12");
+  });
+  it("names token scopes", () => {
+    expect(scopesText(["people", "ops"])).toBe("用户和事件 · 错误、接口、AI");
+    expect(scopesText([])).toBe("—");
   });
 });

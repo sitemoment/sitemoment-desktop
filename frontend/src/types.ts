@@ -5,7 +5,9 @@ export interface Account {
 }
 export interface Site {
   id: number; host: string; name: string; googleAccount: string; gscProperty: string;
-  gaAccount: string; gaProperty: string; bingAccount: string; bingSite: string; createdAt: number;
+  gaAccount: string; gaProperty: string; bingAccount: string; bingSite: string;
+  /** MXDP API base (".../mxdp/v1"), "" when the site has no product data source. */
+  mxdpBase: string; createdAt: number;
 }
 export interface Connection { kind: string; account: string; createdAt: number }
 export interface Property { siteUrl: string; permissionLevel: string }
@@ -14,7 +16,12 @@ export interface BingSite { url: string; verified: boolean }
 export interface Totals { clicks: number; impressions: number; ctr: number; position: number }
 export interface DayPoint { day: string; clicks: number; impressions: number }
 export interface QueryStat { query: string; clicks: number; impressions: number; position: number; prevPosition: number | null }
-export interface Tile { source: "ga" | "bing"; label: string; from: string; to: string; current: number; previous: number; daily: number[] }
+/** A GA4, Bing or product data KPI. unit "pct" is a 0–1 ratio; lowerBetter
+ * marks errors and 5xx (a drop is good); noPrevious: nothing to compare with. */
+export interface Tile {
+  source: "ga" | "bing" | "mxdp"; label: string; from: string; to: string; current: number; previous: number; daily: number[];
+  unit?: "pct"; lowerBetter?: boolean; noPrevious?: boolean;
+}
 export interface Overview {
   site: Site; synced: boolean; days: number; from: string; to: string; prevFrom: string; prevTo: string;
   current: Totals; previous: Totals; daily: DayPoint[]; prevDaily: DayPoint[]; queries: QueryStat[]; tiles: Tile[];
@@ -29,7 +36,7 @@ export interface SliceProgress {
 }
 /** One site's one data source's progress, from SyncService.Progress. */
 export interface SourceProgress {
-  source: "gsc" | "ga" | "bing"; label: string; state: SliceProgress["state"]; error?: string; nextBackfillAt?: number;
+  source: "gsc" | "ga" | "bing" | "mxdp"; label: string; state: SliceProgress["state"]; error?: string; nextBackfillAt?: number;
   slices?: SliceProgress[] | null;
 }
 /** One site's whole sync progress table row, from SyncService.Progress. */
@@ -162,3 +169,43 @@ export interface ProxyStatus {
   exceptions: string[] | null; pac: string; error: string;
 }
 export interface Probe { url: string; ok: boolean; status: number; ms: number; via: string; error: string }
+
+// Product data (MXDP; app.ProductService, internal/store/mxdp*.go).
+export interface MXDPProduct {
+  siteId: number; productId: string; name: string; url: string; description: string; currentRelease: string;
+  repository: string; sourceRoot: string; timezone: string; retentionDays: number; scopes: string[]; fetchedAt: number;
+}
+export interface MXDPCounts { people: number; events: number; errors: number; errorDays: number; requests: number; ai: number }
+export interface ProductInfo {
+  bound: boolean; base: string; product?: MXDPProduct | null; resources: string[]; counts: MXDPCounts; syncedAt: number;
+}
+/** The product page's period; empty days mean no product data yet. */
+export interface ProductWindow { days: number; from: string; to: string; prevFrom: string; prevTo: string }
+export interface DayValue { day: string; value: number }
+export interface EventTypeRow { type: string; description: string; events: number; people: number; prevEvents: number; daily: number[] }
+export interface ProductSummary {
+  info: ProductInfo; window: ProductWindow; tiles: Tile[];
+  newDaily: DayValue[]; prevNewDaily: DayValue[]; activeDaily: DayValue[]; prevActiveDaily: DayValue[]; eventTypes: EventTypeRow[];
+}
+export interface ProductEventRow { id: string; personId: string; type: string; occurredAt: number; day: string; title: string }
+export interface ProductEvents { events: ProductEventRow[] }
+export interface ProductErrorStat {
+  id: string; source: string; level: string; type: string; message: string; file: string; line: number; function: string; route: string;
+  firstSeen: number; lastSeen: number; firstRelease: string; lastRelease: string; total: number; recent: number;
+}
+export interface ProductErrors { window: ProductWindow; release: string; allReleases: boolean; errors: ProductErrorStat[] }
+export interface ErrorSample {
+  occurredAt: number; release: string; message: string; stack: string; route: string; path: string; status: number;
+  platform: string; browser: string; os: string;
+}
+export interface ProductErrorDetail { error: ProductErrorStat; repository: string; sourceRoot: string; samples: ErrorSample[] }
+export interface RequestTotals { total: number; status4xx: number; status5xx: number; routes: number }
+export interface RouteStat {
+  route: string; total: number; status4xx: number; status5xx: number; rate5xx: number; avgMs: number; p95Ms: number; worstP95Ms: number; maxMs: number;
+}
+export interface ProductRequests { window: ProductWindow; orderBy: "5xx" | "p95"; totals: RequestTotals; prevTotals: RequestTotals; routes: RouteStat[] }
+export interface AIStat {
+  kind: string; model: string; credential: string; upstreamModel: string; calls: number; failures: number; retried: number; failureRate: number;
+  avgMs: number; p95Ms: number; maxMs: number; promptTokens: number; completionTokens: number; images: number;
+}
+export interface ProductAI { window: ProductWindow; routes: AIStat[] }
