@@ -110,10 +110,11 @@ func personMask(ctx context.Context, env *Env, siteID int64, personIDs []string)
 
 const productDays = `"days":{"type":"integer","description":"最近多少天（以本机产品数据最新的一天为准），1–400，默认 28；同时给出前一个同样长度的周期用来对比"}`
 
-// productTools read the product data (MXDP) synced for the session's site;
-// they are offered only when that site has a product data source.
+// productTools read the product data (MXDP) synced for the session's site
+// or the one the site argument names; they are offered only when some site
+// has a product data source.
 func productTools() []*Tool {
-	return []*Tool{
+	return withSiteParam([]*Tool{
 		{
 			Name: "product_overview", Label: "产品概览", Kind: KindLocal,
 			Description: "免费，本机数据。站点绑定的产品自己报的数据（MXDP）总览：新增用户、活跃用户、当前版本的错误次数和种类、请求数和 5xx 比例、AI 调用和失败，" +
@@ -159,19 +160,31 @@ func productTools() []*Tool {
 			Params:      schema(`{"type":"object","properties":{` + productDays + `}}`),
 			Run:         runProductAI,
 		},
-	}
+	})
 }
 
-// productSite is the site the product data tools read: the session's site,
-// which must have a product data source.
-func productSite(env *Env) (store.Site, error) {
-	if err := needSite(env); err != nil {
+// productSite is the site the product data tools read (targetSite), which
+// must have a product data source.
+func productSite(ctx context.Context, env *Env, args map[string]any) (store.Site, error) {
+	site, err := targetSite(ctx, env, args)
+	if err != nil {
 		return store.Site{}, err
 	}
-	if env.Site.MXDPBase == "" {
-		return store.Site{}, errors.New("这个站点没有绑定产品数据（MXDP）")
+	if site.MXDPBase == "" {
+		var others []store.Site
+		if sites, err := env.Store.Sites(ctx); err == nil {
+			for _, s := range sites {
+				if s.MXDPBase != "" {
+					others = append(others, s)
+				}
+			}
+		}
+		if len(others) == 0 {
+			return store.Site{}, fmt.Errorf("站点 %s 没有绑定产品数据（MXDP）", site.Host)
+		}
+		return store.Site{}, fmt.Errorf("站点 %s 没有绑定产品数据（MXDP）；绑定了产品数据的站点：%s", site.Host, hostList(others))
 	}
-	return env.Site, nil
+	return site, nil
 }
 
 // productSpan is a product data window: the last days days ending at the
@@ -257,7 +270,7 @@ func ratio(a, b int64) float64 {
 }
 
 func runProductOverview(ctx context.Context, env *Env, args map[string]any) (*Result, error) {
-	site, err := productSite(env)
+	site, err := productSite(ctx, env, args)
 	if err != nil {
 		return nil, err
 	}
@@ -442,7 +455,7 @@ func runProductOverview(ctx context.Context, env *Env, args map[string]any) (*Re
 }
 
 func runProductEvents(ctx context.Context, env *Env, args map[string]any) (*Result, error) {
-	site, err := productSite(env)
+	site, err := productSite(ctx, env, args)
 	if err != nil {
 		return nil, err
 	}
@@ -589,7 +602,7 @@ func location(file string, line int) string {
 }
 
 func runProductErrors(ctx context.Context, env *Env, args map[string]any) (*Result, error) {
-	site, err := productSite(env)
+	site, err := productSite(ctx, env, args)
 	if err != nil {
 		return nil, err
 	}
@@ -710,7 +723,7 @@ func productErrorDetail(ctx context.Context, env *Env, site store.Site, p store.
 }
 
 func runProductRequests(ctx context.Context, env *Env, args map[string]any) (*Result, error) {
-	site, err := productSite(env)
+	site, err := productSite(ctx, env, args)
 	if err != nil {
 		return nil, err
 	}
@@ -785,7 +798,7 @@ func runProductRequests(ctx context.Context, env *Env, args map[string]any) (*Re
 }
 
 func runProductAI(ctx context.Context, env *Env, args map[string]any) (*Result, error) {
-	site, err := productSite(env)
+	site, err := productSite(ctx, env, args)
 	if err != nil {
 		return nil, err
 	}

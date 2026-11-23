@@ -643,7 +643,20 @@ func (a *Agent) transcript(ctx context.Context, t *turn) ([]llm.Message, error) 
 		return nil, err
 	}
 	in := promptInput{Now: a.now(), Site: a.siteContext(ctx, t.sess.SiteID), Mode: t.sess.SpendMode, Paid: t.paid,
-		SignedIn: a.Deps != nil && a.Deps.Cloud != nil && a.Deps.Cloud.SignedIn()}
+		SignedIn:  a.Deps != nil && a.Deps.Cloud != nil && a.Deps.Cloud.SignedIn(),
+		Portfolio: a.Deps != nil && a.Deps.Portfolio != nil}
+	// A session whose site is gone reads like one without a site.
+	noSite := in.Site.Host == ""
+	if sites, err := a.Store.Sites(ctx); err == nil {
+		for _, s := range sites {
+			switch {
+			case noSite:
+				in.Sites = append(in.Sites, a.siteContext(ctx, s.ID))
+			case s.ID != t.sess.SiteID:
+				in.Others = append(in.Others, s.Host)
+			}
+		}
+	}
 	msgs := []llm.Message{{Role: "system", Content: systemPrompt(in)}}
 	answered := map[string]bool{}
 	for _, r := range rows {

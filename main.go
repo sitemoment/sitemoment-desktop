@@ -233,6 +233,7 @@ func main() {
 		Cloud:      cl,
 		Tasks:      ops,
 		Product:    app.AgentProduct{Service: productSvc},
+		Portfolio:  app.AgentPortfolio{Service: portfolio},
 	}, emit)
 
 	wapp = application.New(application.Options{

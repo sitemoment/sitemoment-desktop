@@ -4,6 +4,7 @@ import type { Account, AgentEvent, Item, SessionView, Site, SpendMode } from "..
 import { ConfirmBar } from "./ConfirmBar";
 import { MarkdownView } from "./markdown";
 import { agentReducer, emptyAgent } from "./reducer";
+import { loadScope, saveScope, scopeSiteId, type AgentScope } from "./scope";
 import { ToolCard } from "./ToolCard";
 
 const modeLabel: Record<SpendMode, string> = { free_only: "只用免费数据", confirm: "付费数据：先确认", auto: "付费数据：自动" };
@@ -36,7 +37,7 @@ function ItemView({ item }: { item: Item }) {
   }
 }
 
-/** The right-hand SEO Agent panel for the selected site. */
+/** The right-hand SEO Agent panel: sessions of the selected site, or (全部站点) sessions without a site that analyse every site. */
 export function AgentPanel({ site, account, modelRev, onOpenSettings, onCreditsUsed }: {
   site: Site | null; account: Account | null; modelRev: number; onOpenSettings: () => void; onCreditsUsed: () => void;
 }) {
@@ -51,7 +52,10 @@ export function AgentPanel({ site, account, modelRev, onOpenSettings, onCreditsU
   const [confirmDelete, setConfirmDelete] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
   const deleteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const siteId = site?.id ?? null;
+  const [scope, setScopeState] = useState<AgentScope>(() => loadScope());
+  const setScope = (s: AgentScope) => { saveScope(s); setScopeState(s); };
+  const siteId = scopeSiteId(site, scope);
+  const all = siteId === 0;
 
   const loadModel = useCallback(() => {
     api.modelLabel().then((l) => { setModel(l); setModelErr(""); }, (e) => { setModel(""); setModelErr(errText(e)); });
@@ -177,9 +181,11 @@ export function AgentPanel({ site, account, modelRev, onOpenSettings, onCreditsU
       )}
       <div className="agent-log" ref={logRef}>
         {!site && <p className="agent-empty">先在左侧选择或添加一个站点。</p>}
-        {site && state.items.length === 0 && !state.streaming && (
+        {site && state.items.length === 0 && !state.streaming && (all ? (
+          <p className="agent-empty">跨站点问 Agent，比如「这个月哪个站点掉得最厉害？」。它会先看全部站点并排的数字，再深入单个站点的 GSC / GA4 / Bing 和产品数据，给出结论、依据、建议和验收。</p>
+        ) : (
           <p className="agent-empty">问 Agent 关于 {site.host} 的问题，比如「这个词卡在第二页，下一步怎么做？」。它会先查本机的 GSC / GA4 / Bing 数据和 Google 搜索结果，再给出结论、依据、建议和验收。</p>
-        )}
+        ))}
         {groups(state.items).map((g, i) => Array.isArray(g) ? (
           <div className="tools" key={i}>{g.map((it) => <ToolCard key={it.tool!.callId + it.turn} tool={it.tool!} />)}</div>
         ) : <ItemView key={i} item={g} />)}
@@ -198,7 +204,12 @@ export function AgentPanel({ site, account, modelRev, onOpenSettings, onCreditsU
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
             }} />
           <div className="composer-bar">
-            {site && <span className="chip">站点：{site.host}</span>}
+            {site && (
+              <select className="chip" value={scope} disabled={running} title="会话范围" onChange={(e) => setScope(e.target.value as AgentScope)}>
+                <option value="site">站点：{site.host}</option>
+                <option value="all">全部站点</option>
+              </select>
+            )}
             <select className="chip" value={session?.spendMode ?? "confirm"} disabled={!session || running} onChange={(e) => setMode(e.target.value as SpendMode)}>
               {(Object.keys(modeLabel) as SpendMode[]).map((m) => <option key={m} value={m}>{modeLabel[m]}</option>)}
             </select>

@@ -342,13 +342,30 @@ func TestProductToolsKeepPersonalDataOut(t *testing.T) {
 		{runProductRequests, map[string]any{"orderBy": "p95"}},
 		{runProductAI, nil},
 	}
-	for i, c := range calls {
-		res, err := c.run(ctx, env, c.args)
-		ok(t, err)
-		out := output(t, res)
-		for _, pd := range personalData {
-			if strings.Contains(strings.ToLower(out), strings.ToLower(pd)) {
-				t.Errorf("call %d (%v) shows %q: %s", i, c.args, pd, out)
+	// The same calls redirected with site: from a session without a site
+	// and from one on another site.
+	other, err := env.Store.AddSite(ctx, "other.com", 1)
+	ok(t, err)
+	envs := []*Env{env, {Deps: env.Deps}, {Deps: env.Deps, Site: other}}
+	for j, e := range envs {
+		for i, c := range calls {
+			args := map[string]any{}
+			for k, v := range c.args {
+				args[k] = v
+			}
+			if j > 0 {
+				args["site"] = "example.com"
+			}
+			res, err := c.run(ctx, e, args)
+			ok(t, err)
+			out := output(t, res)
+			if j > 0 && i == 0 && !strings.Contains(out, "Demo") {
+				t.Errorf("env %d: product_overview with site did not read example.com: %s", j, out)
+			}
+			for _, pd := range personalData {
+				if strings.Contains(strings.ToLower(out), strings.ToLower(pd)) {
+					t.Errorf("env %d call %d (%v) shows %q: %s", j, i, args, pd, out)
+				}
 			}
 		}
 	}

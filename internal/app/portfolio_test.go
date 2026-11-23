@@ -140,3 +140,32 @@ func TestPortfolioNoSites(t *testing.T) {
 		t.Fatalf("empty = %+v, %v", pf, err)
 	}
 }
+
+func TestAgentPortfolio(t *testing.T) {
+	st, _ := portfolioSites(t)
+	svc := &PortfolioService{Store: st, Sync: &SyncService{Store: st}}
+	want, err := svc.Get(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := AgentPortfolio{Service: svc}.Portfolio(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Days != 7 || len(got.Rows) != len(want.Rows) {
+		t.Fatalf("agent portfolio = %+v", got)
+	}
+	for i, r := range got.Rows {
+		w := want.Rows[i]
+		g, _ := json.Marshal([]any{r.Clicks, r.PrevClicks, r.Impressions, r.PrevImpressions, r.Sessions, r.BingClicks, r.Health, r.NewUsers, r.ActiveUsers, r.Errors, r.Rate5xx})
+		x, _ := json.Marshal([]any{w.Clicks, w.PrevClicks, w.Impressions, w.PrevImpressions, w.Sessions, w.BingClicks, w.Health, w.NewUsers, w.ActiveUsers, w.Errors, w.Rate5xx})
+		if r.Host != w.Host || string(g) != string(x) || len(r.Sources) != len(w.Sources) {
+			t.Fatalf("row %d = %+v, want %+v", i, r, w)
+		}
+		for j, s := range r.Sources {
+			if s.Source != w.Sources[j].Source || s.State != w.Sources[j].State || s.NewestDay != w.Sources[j].NewestDay {
+				t.Fatalf("row %d source %d = %+v", i, j, s)
+			}
+		}
+	}
+}

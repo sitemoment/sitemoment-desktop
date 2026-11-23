@@ -19,9 +19,10 @@ type Tasks interface {
 	List(ctx context.Context, siteID int64) ([]tasks.View, error)
 }
 
-// opsTools read the daily health checks and manage tasks; they need a site.
+// opsTools read the daily health checks and manage tasks of the session's
+// site or the one the site argument names.
 func opsTools() []*Tool {
-	return []*Tool{
+	return withSiteParam([]*Tool{
 		{
 			Name: "health_report", Label: "体检报告", Kind: KindLocal,
 			Description: "免费，本机数据。这个站最近一次每日体检的结果：健康分、P0/P1/P2 问题（含以前正常现在报错的页面、新出现的 noindex、canonical 变化、sitemap 错误、GSC 28 天点击/展示骤降、谷歌没有收录的页面），以及最近几次的分数。比「站点体检」快，不用重新爬；要看现在的实时状态再用「站点体检」。",
@@ -43,7 +44,7 @@ func opsTools() []*Tool {
 				"url_status（url 返回 status：200、301、404、410，默认 200；301 指永久跳转）；" +
 				"page_indexed（url 被谷歌收录，靠体检时的 Search Console 网址检查）；" +
 				"metric（GSC 的 clicks / impressions / ctr / position，scope = site 全站、page（url）或 query（keyword），op = lt/lte/gt/gte，value；ctr 用小数，0.05 = 5%）。" +
-				"排名和指标只统计任务开始之后的数据。url 必须是这个站点的完整网址。",
+				"排名和指标只统计任务开始之后的数据。url 必须是这个站点的完整网址。任务建在本会话的站点上；给了 site 就建在那个站点上。",
 			Params: schema(`{"type":"object","properties":{"title":{"type":"string","description":"要做什么，一句话"},"detail":{"type":"string","description":"具体怎么做（可选）"},` +
 				`"days":{"type":"integer","description":"多少天内验收，1–180，默认 28"},"conditions":{"type":"array","items":{"type":"object","properties":{` +
 				`"kind":{"type":"string","enum":["keyword_position","url_status","page_indexed","metric"]},"keyword":{"type":"string"},"url":{"type":"string"},` +
@@ -60,7 +61,7 @@ func opsTools() []*Tool {
 			Subject:     subject("status"),
 			Run:         runListTasks,
 		},
-	}
+	})
 }
 
 func dateOf(ts int64) string {
@@ -71,7 +72,8 @@ func dateOf(ts int64) string {
 }
 
 func runHealthReport(ctx context.Context, env *Env, args map[string]any) (*Result, error) {
-	if err := needSite(env); err != nil {
+	env, err := forSite(ctx, env, args)
+	if err != nil {
 		return nil, err
 	}
 	latest, err := env.Store.LatestCrawl(ctx, env.Site.ID)
@@ -141,7 +143,8 @@ func runHealthReport(ctx context.Context, env *Env, args map[string]any) (*Resul
 }
 
 func runSitePages(ctx context.Context, env *Env, args map[string]any) (*Result, error) {
-	if err := needSite(env); err != nil {
+	env, err := forSite(ctx, env, args)
+	if err != nil {
 		return nil, err
 	}
 	filter := orDefault(argString(args, "filter"), "all")
@@ -188,7 +191,8 @@ func runSitePages(ctx context.Context, env *Env, args map[string]any) (*Result, 
 }
 
 func runCreateTask(ctx context.Context, env *Env, args map[string]any) (*Result, error) {
-	if err := needSite(env); err != nil {
+	env, err := forSite(ctx, env, args)
+	if err != nil {
 		return nil, err
 	}
 	if env.Tasks == nil {
@@ -208,18 +212,19 @@ func runCreateTask(ctx context.Context, env *Env, args map[string]any) (*Result,
 	if v.Status == tasks.StatusOpen {
 		head = fmt.Sprintf("已加入任务「%s」：%s 前验收", v.Title, dateOf(v.DueAt))
 	}
-	card := &Card{Type: "lines", Title: "任务", Items: []Line{{S: "ok", T: head}}}
+	card := &Card{Type: "lines", Title: "任务 · " + env.Site.Host, Items: []Line{{S: "ok", T: head}}}
 	for _, l := range v.Labels {
 		card.Items = append(card.Items, Line{S: "warn", T: "验收：" + l})
 	}
-	return &Result{Text: jsonText(map[string]any{"id": v.ID, "status": v.Status, "title": v.Title, "days": v.Days, "conditions": v.Labels,
+	return &Result{Text: jsonText(map[string]any{"site": env.Site.Host, "id": v.ID, "status": v.Status, "title": v.Title, "days": v.Days, "conditions": v.Labels,
 		"note": "告诉用户这个任务" + map[bool]string{true: "已经加入任务列表", false: "要在「任务」页确认后才开始计时"}[v.Status == tasks.StatusOpen]}), Card: card}, nil
 }
 
 var taskStatusText = map[string]string{tasks.StatusProposed: "待确认", tasks.StatusOpen: "进行中", tasks.StatusPassed: "已通过", tasks.StatusFailed: "未通过", tasks.StatusDismissed: "已忽略"}
 
 func runListTasks(ctx context.Context, env *Env, args map[string]any) (*Result, error) {
-	if err := needSite(env); err != nil {
+	env, err := forSite(ctx, env, args)
+	if err != nil {
 		return nil, err
 	}
 	if env.Tasks == nil {

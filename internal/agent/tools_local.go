@@ -19,7 +19,7 @@ const windowParams = `"days":{"type":"integer","description":"最近多少天（
 	`"compare":{"type":"boolean","description":"附上前一个同样长度周期里同一个值的数，用来看变化"}`
 
 func localTools() []*Tool {
-	return []*Tool{
+	return withSiteParam([]*Tool{
 		{
 			Name: "gsc_query", Label: "GSC 数据", Kind: KindLocal,
 			Description: "免费，本机数据。站长自己 Google Search Console 的真实点击、展示、CTR、平均排名（网页搜索），按查询词 / 页面 / 日期分组，可筛选、排序、和上一个周期对比。数据比实际晚 2–3 天。查词的表现、掉量原因、机会词（排名 8–20、展示高点击少）时先用它。",
@@ -58,7 +58,7 @@ func localTools() []*Tool {
 			Subject: subject("kind"),
 			Run:     runKeywords,
 		},
-	}
+	})
 }
 
 func orDefault(s, def string) string {
@@ -117,15 +117,9 @@ func factQuery(env *Env, args map[string]any, dim, from, to string) store.FactQu
 		OrderBy: argString(args, "orderBy"), Asc: argBool(args, "asc"), Limit: argInt(args, "limit", 25, 1, 200)}
 }
 
-func needSite(env *Env) error {
-	if env.Site.ID == 0 {
-		return errors.New("这个会话没有选站点")
-	}
-	return nil
-}
-
 func runGSCQuery(ctx context.Context, env *Env, args map[string]any) (*Result, error) {
-	if err := needSite(env); err != nil {
+	env, err := forSite(ctx, env, args)
+	if err != nil {
 		return nil, err
 	}
 	dim := orDefault(argString(args, "dimension"), "query")
@@ -205,7 +199,8 @@ func fitRows[T any](res map[string]any, rows *[]T) string {
 }
 
 func runGAQuery(ctx context.Context, env *Env, args map[string]any) (*Result, error) {
-	if err := needSite(env); err != nil {
+	env, err := forSite(ctx, env, args)
+	if err != nil {
 		return nil, err
 	}
 	dim := orDefault(argString(args, "dimension"), "landing")
@@ -242,7 +237,8 @@ func runGAQuery(ctx context.Context, env *Env, args map[string]any) (*Result, er
 }
 
 func runBingQuery(ctx context.Context, env *Env, args map[string]any) (*Result, error) {
-	if err := needSite(env); err != nil {
+	env, err := forSite(ctx, env, args)
+	if err != nil {
 		return nil, err
 	}
 	dim := orDefault(argString(args, "dimension"), "query")
@@ -298,7 +294,8 @@ func runBingQuery(ctx context.Context, env *Env, args map[string]any) (*Result, 
 }
 
 func runKeywords(ctx context.Context, env *Env, args map[string]any) (*Result, error) {
-	if err := needSite(env); err != nil {
+	env, err := forSite(ctx, env, args)
+	if err != nil {
 		return nil, err
 	}
 	from, to := "", ""
