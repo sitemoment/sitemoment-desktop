@@ -222,6 +222,7 @@ func main() {
 	}
 	windows := &webview.Windows{Browser: browser}
 	browser.New = windows.New
+	productSvc := &app.ProductService{Store: st, Secrets: secrets, HTTP: httpc, Limiter: mxdpLimiter, Sync: syncSvc.SyncNow}
 	ag := agent.New(st, models.Current, &agent.Deps{
 		Fetcher:    fetcher,
 		PSI:        webdata.NewPSI(webdata.DefaultPSIURL, "", webdata.WithProxy(proxy.Proxy)),
@@ -230,6 +231,7 @@ func main() {
 		Collectors: &app.CollectorTools{Catalog: catalog, Runner: runner},
 		Cloud:      cl,
 		Tasks:      ops,
+		Product:    app.AgentProduct{Service: productSvc},
 	}, emit)
 
 	wapp = application.New(application.Options{
@@ -239,7 +241,7 @@ func main() {
 			application.NewService(&app.GoogleService{OAuth: oauth, GSC: gsc, GA: ga, Tokens: tokens, Store: st, Secrets: secrets, Open: open, Emit: dispatch, Config: googleConfig}),
 			application.NewService(&app.BingService{Bing: bingc, Store: st, Secrets: secrets}),
 			application.NewService(&app.SiteService{Store: st, Secrets: secrets, Sync: syncSvc.SyncNow}),
-			application.NewService(&app.ProductService{Store: st, Secrets: secrets, HTTP: httpc, Limiter: mxdpLimiter, Sync: syncSvc.SyncNow}),
+			application.NewService(productSvc),
 			application.NewService(syncSvc),
 			application.NewService(&app.OverviewService{Store: st}),
 			application.NewService(&app.KeywordService{Store: st, Cloud: cl, Bing: bingc, BingKeys: bingKeys}),

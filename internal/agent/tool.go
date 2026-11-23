@@ -74,6 +74,9 @@ type Deps struct {
 	Cloud      Cloud
 	// Tasks backs create_task and list_tasks (nil: they answer that tasks are unavailable).
 	Tasks Tasks
+	// Product reads error samples and stacks live for product_errors (nil:
+	// that part answers that it is unavailable; the local tools still work).
+	Product Product
 	// CrawlPages caps site_crawl (default 150).
 	CrawlPages int
 	Now        func() time.Time
