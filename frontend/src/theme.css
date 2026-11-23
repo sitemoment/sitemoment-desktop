@@ -334,3 +334,12 @@ select.chip { padding: 2px 4px; }
 .ev-title { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: text; }
 .ev-person { flex: none; color: var(--text-3); font-size: 11px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .event-list .tag { color: var(--text-2); border-color: var(--line); }
+/* 全部站点 */
+.ptable-wrap { overflow-x: auto; }
+.ptable th.sortable { cursor: pointer; white-space: nowrap; }
+.ptable th.sortable:hover, .ptable th.on { color: var(--text-1); }
+.ptable .th-src { margin-left: 4px; font-size: 10px; color: var(--text-3); }
+.ptable .sort-mark { margin-left: 3px; color: var(--accent); }
+.ptable .p-sources { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 11px; color: var(--text-2); }
+.ptable tfoot td { border-top: 1px solid var(--text-3); color: var(--text-2); font-weight: 600; }
+.ptable tr.total:hover td { background: none; }

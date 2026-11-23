@@ -5,7 +5,7 @@ import { guessProperty } from "../format";
 import type { Connection, Property, Site } from "../types";
 import { GoogleAuthLink } from "./GoogleAuthLink";
 
-export function BindGSC({ site, onBound, children }: { site: Site; onBound: () => void; children?: React.ReactNode }) {
+export function BindGSC({ site, onBound, lead, children }: { site: Site; onBound: () => void; lead?: React.ReactNode; children?: React.ReactNode }) {
   const [configured, setConfigured] = useState(true);
   const [conns, setConns] = useState<Connection[]>([]);
   const [account, setAccount] = useState("");
@@ -66,6 +66,7 @@ export function BindGSC({ site, onBound, children }: { site: Site; onBound: () =
 
   return (
     <div className="content">
+      {lead}
       <section className="panel">
         <h2>连接 Search Console</h2>
         <p>选择能读取 <b>{site.host}</b> 的 Google 账号和资源。数据只保存在这台电脑上，Google 授权放在系统钥匙串里。</p>

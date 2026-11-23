@@ -4,9 +4,10 @@ import { BindGSC } from "../components/BindGSC";
 import { BindSources } from "../components/BindSources";
 import { ClicksChart } from "../components/ClicksChart";
 import { HealthPanel } from "../components/HealthPanel";
-import { KpiRow } from "../components/KpiRow";
+import { KpiRow, TilesRow } from "../components/KpiRow";
 import { QueriesTable } from "../components/QueriesTable";
 import { fmtInt, fmtTime } from "../format";
+import { overviewKpis } from "../portfolio";
 import type { Overview, Site, SyncProgress, SyncStatus } from "../types";
 
 // While a backfill is running, refetching only on status changes leaves the
@@ -21,8 +22,9 @@ export function OverviewPage({ site, status, paused, onChanged, onOpenHealth }: 
   const [ov, setOv] = useState<Overview | null>(null);
   const [err, setErr] = useState("");
 
+  // Fetched for every site: without Search Console the other bound
+  // sources (GA4, Bing, product data) still have their tiles.
   useEffect(() => {
-    if (!site.gscProperty) return;
     let live = true;
     api.overview(site.id, days).then((o) => live && setOv(o)).catch((e) => live && setErr(errText(e)));
     return () => { live = false; };
@@ -30,7 +32,7 @@ export function OverviewPage({ site, status, paused, onChanged, onOpenHealth }: 
 
   const running = status?.state === "running";
   useEffect(() => {
-    if (!site.gscProperty || !running) return;
+    if (!running) return;
     let live = true;
     let lastFetch = 0;
     const off = onEvent<SyncProgress>("sync:progress", (p) => {
@@ -41,11 +43,13 @@ export function OverviewPage({ site, status, paused, onChanged, onOpenHealth }: 
       api.overview(site.id, days).then((o) => live && setOv(o)).catch((e) => live && setErr(errText(e)));
     });
     return () => { live = false; off(); };
-  }, [site.id, site.gscProperty, days, running]);
+  }, [site.id, days, running]);
 
+  const kpis = overviewKpis(site, ov);
+  const tilesOnly = kpis === "tiles" && ov ? <TilesRow tiles={ov.tiles} /> : null;
   if (!site.gscProperty) {
     return (
-      <BindGSC site={site} onBound={onChanged}>
+      <BindGSC site={site} onBound={onChanged} lead={tilesOnly}>
         <BindSources site={site} onChanged={onChanged} />
       </BindGSC>
     );
@@ -67,10 +71,11 @@ export function OverviewPage({ site, status, paused, onChanged, onOpenHealth }: 
       </div>
       <div className="content">
         {err && <p className="error">{err}</p>}
-        {!ov?.synced ? (
+        {kpis !== "full" || !ov ? (
           <>
+            {tilesOnly}
             <div className="empty">
-              {paused ? "已暂停自动同步，先在设置 → 同步里取消暂停。" : running ? "正在同步 Search Console 数据。第一次会回填 16 个月，大约需要几分钟。" : "还没有数据，点「立即同步」。"}
+              {paused ? "已暂停自动同步，先在设置 → 同步里取消暂停。" : running ? "正在同步 Search Console 数据。第一次会回填 16 个月，大约需要几分钟。" : tilesOnly ? "还没有 Search Console 数据，点「立即同步」。" : "还没有数据，点「立即同步」。"}
             </div>
             <HealthPanel site={site} wide onOpen={onOpenHealth} />
           </>

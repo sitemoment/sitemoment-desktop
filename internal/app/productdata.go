@@ -42,11 +42,18 @@ func normDays(days int) int {
 
 // productWindow is the site's window for days (7, 28 or 90).
 func productWindow(ctx context.Context, st *store.Store, siteID int64, days int) (ProductWindow, error) {
-	w := ProductWindow{Days: normDays(days)}
 	latest, err := st.MXDPLatestDay(ctx, siteID)
 	if err != nil || latest == "" {
-		return w, err
+		return ProductWindow{Days: normDays(days)}, err
 	}
+	return dayWindow(latest, days)
+}
+
+// dayWindow is the window of days (7, 28 or 90) days ending at latest
+// (YYYY-MM-DD), against the same number of days before: every source
+// (Search Console, GA4, Bing, product data) uses it with its own newest day.
+func dayWindow(latest string, days int) (ProductWindow, error) {
+	w := ProductWindow{Days: normDays(days)}
 	to, err := time.Parse(store.DayLayout, latest)
 	if err != nil {
 		return w, err
@@ -89,10 +96,12 @@ func mxdpTiles(ctx context.Context, st *store.Store, site store.Site, days int) 
 	if err != nil {
 		return nil, err
 	}
-	tile := func(label string) Tile { return Tile{Source: "mxdp", Label: label, From: w.From, To: w.To} }
+	tile := func(metric, label string) Tile {
+		return Tile{Source: "mxdp", Metric: metric, Label: label, From: w.From, To: w.To}
+	}
 
 	if counts.People > 0 {
-		t := tile("新增用户")
+		t := tile("newUsers", "新增用户")
 		n, err := st.MXDPNewPeople(ctx, site.ID, w.From, w.To)
 		if err != nil {
 			return nil, err
@@ -112,7 +121,7 @@ func mxdpTiles(ctx context.Context, st *store.Store, site store.Site, days int) 
 	if ok, err := st.MXDPHasActiveDays(ctx, site.ID); err != nil {
 		return nil, err
 	} else if ok {
-		t := tile("活跃用户")
+		t := tile("activeUsers", "活跃用户")
 		n, err := st.MXDPActivePeople(ctx, site.ID, w.From, w.To)
 		if err != nil {
 			return nil, err
@@ -134,7 +143,7 @@ func mxdpTiles(ctx context.Context, st *store.Store, site store.Site, days int) 
 		return nil, err
 	}
 	if err == nil && prod.CurrentRelease != "" && slices.Contains(manifestResources(prod.Manifest), mxdp.ResourceErrors) && (counts.Errors > 0 || counts.Requests > 0) {
-		t := tile("错误（当前版本）")
+		t := tile("errors", "错误（当前版本）")
 		t.LowerBetter = true
 		cur, err := st.MXDPErrorDaily(ctx, site.ID, prod.CurrentRelease, w.From, w.To)
 		if err != nil {
@@ -160,7 +169,7 @@ func mxdpTiles(ctx context.Context, st *store.Store, site store.Site, days int) 
 			return nil, err
 		}
 		if cur.Total > 0 {
-			t := tile("5xx 比例")
+			t := tile("rate5xx", "5xx 比例")
 			t.Unit, t.LowerBetter = "pct", true
 			prev, err := st.MXDPRequestTotals(ctx, site.ID, w.PrevFrom, w.PrevTo)
 			if err != nil {

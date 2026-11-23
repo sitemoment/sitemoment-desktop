@@ -39,10 +39,10 @@ func TestOverviewTiles(t *testing.T) {
 		t.Fatalf("Get = %+v, %v (tiles show without Search Console)", ov, err)
 	}
 	g, b := ov.Tiles[0], ov.Tiles[1]
-	if g.Source != "ga" || g.Label != "会话" || g.From != "2026-11-02" || g.To != "2026-11-08" || g.Current != 14 || g.Previous != 14 || len(g.Daily) != 7 {
+	if g.Source != "ga" || g.Metric != "sessions" || g.Label != "会话" || g.From != "2026-11-02" || g.To != "2026-11-08" || g.Current != 14 || g.Previous != 14 || len(g.Daily) != 7 {
 		t.Fatalf("GA tile = %+v", g)
 	}
-	if b.Source != "bing" || b.To != "2026-11-07" || b.Current != 6 || b.Previous != 0 || len(b.Daily) != 7 || b.Daily[3] != 0 || b.Daily[0] != 1 {
+	if b.Source != "bing" || b.Metric != "bingClicks" || b.To != "2026-11-07" || b.Current != 6 || b.Previous != 0 || len(b.Daily) != 7 || b.Daily[3] != 0 || b.Daily[0] != 1 {
 		t.Fatalf("Bing tile = %+v", b)
 	}
 }

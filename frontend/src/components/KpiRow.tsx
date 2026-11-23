@@ -46,3 +46,8 @@ export function TileKpi({ t }: { t: Tile }) {
       title={`${t.from} 至 ${t.to}，对比上一个同样长度的时段`} />
   );
 }
+
+/** The tiles alone: the overview of a site without Search Console data. */
+export function TilesRow({ tiles }: { tiles: Tile[] }) {
+  return <div className="kpis">{tiles.map((t) => <TileKpi key={t.source + t.label} t={t} />)}</div>;
+}

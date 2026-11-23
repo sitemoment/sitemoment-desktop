@@ -222,6 +222,7 @@ func main() {
 	}
 	windows := &webview.Windows{Browser: browser}
 	browser.New = windows.New
+	portfolio := &app.PortfolioService{Store: st, Sync: syncSvc}
 	productSvc := &app.ProductService{Store: st, Secrets: secrets, HTTP: httpc, Limiter: mxdpLimiter, Sync: syncSvc.SyncNow}
 	ag := agent.New(st, models.Current, &agent.Deps{
 		Fetcher:    fetcher,
@@ -244,6 +245,7 @@ func main() {
 			application.NewService(productSvc),
 			application.NewService(syncSvc),
 			application.NewService(&app.OverviewService{Store: st}),
+			application.NewService(portfolio),
 			application.NewService(&app.KeywordService{Store: st, Cloud: cl, Bing: bingc, BingKeys: bingKeys}),
 			application.NewService(&app.InfoService{Version: version, DataDir: dir, DBPath: dbPath}),
 			application.NewService(&app.ModelService{Models: models}),

@@ -183,7 +183,7 @@ describe("health, tasks and notices", () => {
 });
 
 describe("product data formatting", () => {
-  const tile = (t: Partial<Tile>): Tile => ({ source: "mxdp", label: "", from: "", to: "", current: 0, previous: 0, daily: [], ...t });
+  const tile = (t: Partial<Tile>): Tile => ({ source: "mxdp", metric: "newUsers", label: "", from: "", to: "", current: 0, previous: 0, daily: [], ...t });
   it("formats tile values by unit", () => {
     expect(tileValue(tile({ current: 12345 }))).toBe("12.3K");
     expect(tileValue(tile({ current: 0.0099, unit: "pct" }))).toBe("0.99%");

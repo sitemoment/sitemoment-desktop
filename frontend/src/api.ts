@@ -1,11 +1,11 @@
 import { Browser, Clipboard, Events, type CancellablePromise } from "@wailsio/runtime";
 import {
   AccountService, AgentService, BingService, CollectorService, GoogleService, HealthService, InfoService, KeywordService, ModelService, NoticeService,
-  OverviewService, ProductService, ReportService, SiteService, SyncService, TaskService,
+  OverviewService, PortfolioService, ProductService, ReportService, SiteService, SyncService, TaskService,
 } from "../bindings/github.com/sitemoment/sitemoment-desktop/internal/app";
 import type {
   Account, BingSite, CloudQuote, CollectorStats, CollectorView, Connection, FetchResult, GAProperty, HealthView, Info, KeywordKind, KeywordList,
-  ModelSettings, NoticeList, Overview, PageFilter, PageList, Property, Report, RunView, SessionView, Site, SiteHealth, SiteProgress, SpendMode,
+  ModelSettings, NoticeList, Overview, PageFilter, Portfolio, PageList, Property, Report, RunView, SessionView, Site, SiteHealth, SiteProgress, SpendMode,
   SyncStatus, TaskView, Transcript,
 } from "./types";
 import type { ProductAI, ProductErrorDetail, ProductErrors, ProductEvents, ProductInfo, ProductRequests, ProductSummary } from "./types";
@@ -62,6 +62,7 @@ export const api = {
   setSyncPaused: (paused: boolean) => call<void>(SyncService.SetPaused(paused)),
   syncProgress: () => call<SiteProgress[]>(SyncService.Progress()),
   overview: (id: number, days: number) => call<Overview>(OverviewService.Get(id, days)),
+  portfolio: (days: number) => call<Portfolio>(PortfolioService.Get(days)),
   // Product data (MXDP). The token goes to the keychain on the Go side and is never returned.
   productInfo: (siteId: number) => call<ProductInfo>(ProductService.Info(siteId)),
   connectProduct: (siteId: number, base: string, token: string) => call<ProductInfo>(ProductService.Connect(siteId, base, token)),

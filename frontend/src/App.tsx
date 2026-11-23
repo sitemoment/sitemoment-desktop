@@ -12,6 +12,7 @@ import { CollectorsPage } from "./pages/Collectors";
 import { HealthPage } from "./pages/Health";
 import { KeywordsPage } from "./pages/Keywords";
 import { OverviewPage } from "./pages/Overview";
+import { PortfolioPage } from "./pages/Portfolio";
 import { ProductPage } from "./pages/Product";
 import { ReportsPage } from "./pages/Reports";
 import { SettingsPage } from "./pages/Settings";
@@ -19,10 +20,10 @@ import { TasksPage } from "./pages/Tasks";
 import { nextHumanRun, noticeTarget } from "./format";
 import type { Account, CollectorStats, HealthStatus, Info, Notice, RunView, Site, SiteHealth, SyncProgress, SyncStatus } from "./types";
 
-type Page = "overview" | "product" | "keywords" | "health" | "tasks" | "reports" | "collectors" | "settings";
+type Page = "portfolio" | "overview" | "product" | "keywords" | "health" | "tasks" | "reports" | "collectors" | "settings";
 
-/** Rail and tab entries for the per-site pages, in order. */
-const sitePages: [Page, string, string][] = [["overview", "◧", "概览"], ["product", "◈", "产品"], ["keywords", "⌕", "关键词"], ["health", "✚", "体检"], ["tasks", "☑", "任务"], ["reports", "▤", "报告"]];
+/** Rail and tab entries for 全部站点 and the per-site pages, in order. */
+const sitePages: [Page, string, string][] = [["portfolio", "▦", "全部站点"], ["overview", "◧", "概览"], ["product", "◈", "产品"], ["keywords", "⌕", "关键词"], ["health", "✚", "体检"], ["tasks", "☑", "任务"], ["reports", "▤", "报告"]];
 
 export default function App() {
   const [account, setAccount] = useState<Account | null>(null);
@@ -131,12 +132,14 @@ export default function App() {
   };
 
   const site = sites.find((s) => s.id === siteId) ?? null;
+  // The 全部站点 table reloads after a sync or a health check finishes.
+  const portfolioRev = Object.values(statuses).reduce((m, s) => Math.max(m, s.at), 0) + Object.values(scores).reduce((m, h) => Math.max(m, h.checkedAt), 0);
   return (
     <div className="window">
       <UpdateBar />
       <Toasts />
       <div className="titlebar">
-        <span className="cmd">SiteMoment · {site?.host ?? "本地 SEO 运营"}</span>
+        <span className="cmd">SiteMoment · {page === "portfolio" ? "全部站点" : site?.host ?? "本地 SEO 运营"}</span>
         <button className={"agent-toggle" + (agentOpen ? " on" : "")} title={agentOpen ? "收起 Agent" : "打开 Agent"} onClick={toggleAgent}>Agent ◨</button>
       </div>
       <div className="body">
@@ -150,7 +153,7 @@ export default function App() {
         <SitesPanel sites={sites} selected={siteId} statuses={statuses} account={account}
           scores={scores}
           loggingIn={loggingIn}
-          onSelect={(id) => { setSiteId(id); setOpenReport(null); setPage((p) => (p === "settings" || p === "collectors" ? "overview" : p)); }} onAdd={() => setAdding(true)} onLogin={login} />
+          onSelect={(id) => { setSiteId(id); setOpenReport(null); setPage((p) => (p === "settings" || p === "collectors" || p === "portfolio" ? "overview" : p)); }} onAdd={() => setAdding(true)} onLogin={login} />
         <main>
           <div className="tabs">
             {sitePages.map(([p, , label]) => (
@@ -166,7 +169,9 @@ export default function App() {
               <button className="btn" onClick={() => api.revealRun(human.id).catch(() => setHuman(null))}>显示窗口</button>
             </div>
           )}
-          {page === "collectors" ? (
+          {page === "portfolio" ? (
+            <PortfolioPage rev={portfolioRev} onOpen={(id) => { setSiteId(id); setOpenReport(null); setPage("overview"); }} />
+          ) : page === "collectors" ? (
             <CollectorsPage />
           ) : page === "settings" ? (
             <SettingsPage account={account} info={info} sites={sites} onAccount={setAccount} onLogin={login} onSitesChanged={reloadSites}

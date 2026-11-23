@@ -18,14 +18,28 @@ export interface DayPoint { day: string; clicks: number; impressions: number }
 export interface QueryStat { query: string; clicks: number; impressions: number; position: number; prevPosition: number | null }
 /** A GA4, Bing or product data KPI. unit "pct" is a 0–1 ratio; lowerBetter
  * marks errors and 5xx (a drop is good); noPrevious: nothing to compare with. */
+export type TileMetric = "sessions" | "bingClicks" | "newUsers" | "activeUsers" | "errors" | "rate5xx";
 export interface Tile {
-  source: "ga" | "bing" | "mxdp"; label: string; from: string; to: string; current: number; previous: number; daily: number[];
+  source: "ga" | "bing" | "mxdp"; metric: TileMetric; label: string; from: string; to: string; current: number; previous: number; daily: number[];
   unit?: "pct"; lowerBetter?: boolean; noPrevious?: boolean;
 }
 export interface Overview {
   site: Site; synced: boolean; days: number; from: string; to: string; prevFrom: string; prevTo: string;
   current: Totals; previous: Totals; daily: DayPoint[]; prevDaily: DayPoint[]; queries: QueryStat[]; tiles: Tile[];
 }
+/** One bound source of a site on the 全部站点 page. */
+export interface PortfolioSource {
+  source: SourceProgress["source"]; label: string; state: SliceProgress["state"] | ""; error?: string; newestDay: string;
+}
+/** One site on the 全部站点 page; null: the source is not bound or has no data. */
+export interface PortfolioRow {
+  siteId: number; host: string;
+  clicks: number | null; prevClicks: number | null; impressions: number | null; prevImpressions: number | null;
+  sessions: number | null; bingClicks: number | null; health: number | null;
+  newUsers: number | null; activeUsers: number | null; errors: number | null; rate5xx: number | null;
+  sources: PortfolioSource[];
+}
+export interface Portfolio { days: number; rows: PortfolioRow[] }
 export interface SyncStatus { siteId: number; state: "running" | "done" | "failed" | "stopped"; error?: string; requests: number; at: number }
 export interface SyncProgress { siteId: number; slice: string; day: string; done: number; total: number }
 
