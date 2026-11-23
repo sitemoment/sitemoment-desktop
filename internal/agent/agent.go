@@ -624,6 +624,13 @@ func (a *Agent) siteContext(ctx context.Context, siteID int64) siteContext {
 	if kws, err := a.Store.Keywords(ctx, siteID, "", "", ""); err == nil {
 		sc.Keywords = len(kws)
 	}
+	if site.MXDPBase != "" {
+		sc.MXDP = true
+		if p, err := a.Store.MXDPProduct(ctx, siteID); err == nil {
+			sc.Product = productContext{Name: p.Name, Release: p.CurrentRelease, Repository: p.Repository, SourceRoot: p.SourceRoot}
+		}
+		sc.ProductDay, _ = a.Store.MXDPLatestDay(ctx, siteID)
+	}
 	return sc
 }
 

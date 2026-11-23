@@ -21,6 +21,7 @@ var Playbooks = map[string]string{
 	"cannibalization": "页面自相竞争：怎么定主页面、怎么改",
 	"indexing":        "收录：sitemap、noindex、分批推送",
 	"backlinks":       "外链：判断与渠道",
+	"product":         "产品数据怎么看：版本错误、接口、AI 调用，再和流量连起来看转化",
 }
 
 func playbookIndex() string {
@@ -56,6 +57,17 @@ type siteContext struct {
 	GSC, GA, Bing          bool   // bound
 	GSCDay, GADay, BingDay string // newest synced day ("" when none)
 	Keywords               int
+	// MXDP: the site has a product data source; Product is its manifest
+	// snapshot (zero before the first sync) and ProductDay the newest day
+	// of its product data ("" when none).
+	MXDP       bool
+	Product    productContext
+	ProductDay string
+}
+
+// productContext is what the prompt says about the site's product.
+type productContext struct {
+	Name, Release, Repository, SourceRoot string
 }
 
 // promptInput is everything the system prompt depends on.
@@ -118,6 +130,9 @@ func systemPrompt(in promptInput) string {
 	if s := in.Site; s.Host != "" {
 		fmt.Fprintf(&sb, "- 本会话的站点：%s（%s；%s；%s；关键词工作台 %d 个词）\n", s.Host,
 			sourceText("GSC", s.GSC, s.GSCDay), sourceText("GA4", s.GA, s.GADay), sourceText("Bing", s.Bing, s.BingDay), s.Keywords)
+		if s.MXDP {
+			sb.WriteString(productText(s.Product, s.ProductDay))
+		}
 	} else {
 		sb.WriteString("- 本会话没有选站点：本机数据工具不可用，需要时请用户先在左侧选一个站点。\n")
 	}
@@ -132,6 +147,33 @@ func systemPrompt(in promptInput) string {
 	}
 	sb.WriteString("\n## 手册\n用「查阅手册」读：" + playbookIndex() + "\n")
 	return sb.String()
+}
+
+// productText is the prompt line about a site's product data (MXDP).
+func productText(p productContext, day string) string {
+	var parts []string
+	if p.Name != "" {
+		parts = append(parts, "产品「"+p.Name+"」")
+	}
+	if p.Release != "" {
+		parts = append(parts, "当前版本 "+p.Release)
+	}
+	if p.Repository != "" {
+		repo := "代码仓库 " + p.Repository
+		if p.SourceRoot != "" {
+			repo += "（源码目录 " + p.SourceRoot + "，错误位置相对这个目录）"
+		}
+		parts = append(parts, repo)
+	} else if p.SourceRoot != "" {
+		parts = append(parts, "源码目录 "+p.SourceRoot)
+	}
+	if day != "" {
+		parts = append(parts, "本机数据到 "+day)
+	} else {
+		parts = append(parts, "还没有同步完的数据")
+	}
+	return "- 产品数据（MXDP）：" + strings.Join(parts, "；") + "。用「产品概览」「产品事件」「产品错误」「产品接口」「产品 AI 调用」查（免费；除了实时读取错误样本，都是本机数据），" +
+		"怎么看见手册 product。产品数据里的用户只有产品内部编号：不要猜测、拼凑或向用户索取某个人的身份，结论只用汇总数字。\n"
 }
 
 func unixDate(ts int64) string {
