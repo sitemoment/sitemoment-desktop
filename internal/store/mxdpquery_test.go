@@ -193,3 +193,25 @@ func TestMXDPRequestAndAIQueries(t *testing.T) {
 		t.Fatalf("other routes = %+v", ai[1:])
 	}
 }
+
+func TestMXDPEventBodies(t *testing.T) {
+	st := open(t)
+	site, _ := st.AddSite(ctx, "example.com", 1)
+	other, _ := st.AddSite(ctx, "other.com", 1)
+	if err := st.PutMXDPEvents(ctx, site.ID, []MXDPEvent{
+		{ID: "f1", PersonID: "p1", Type: "feedback", Day: "2026-11-02", Data: `{"body_markdown":"Export is slow","attributes":{"plan":"pro"}}`},
+		{ID: "f2", PersonID: "p2", Type: "feedback", Day: "2026-11-02", Data: `{}`},
+	}, "", 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PutMXDPEvents(ctx, other.ID, []MXDPEvent{{ID: "f1", PersonID: "x", Type: "feedback", Day: "2026-11-02", Data: `{"body_markdown":"other site"}`}}, "", 1); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.MXDPEventBodies(ctx, site.ID, []string{"f1", "f2", "nope"})
+	if err != nil || !reflect.DeepEqual(got, map[string]string{"f1": "Export is slow"}) {
+		t.Fatalf("bodies = %v, %v", got, err)
+	}
+	if got, err := st.MXDPEventBodies(ctx, site.ID, nil); err != nil || len(got) != 0 {
+		t.Fatalf("no ids = %v, %v", got, err)
+	}
+}

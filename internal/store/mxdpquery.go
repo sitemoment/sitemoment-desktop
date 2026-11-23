@@ -4,7 +4,9 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // ActiveDayType is the built-in MXDP event type with one event per person
@@ -401,6 +403,40 @@ func (s *Store) MXDPAIRoutes(ctx context.Context, siteID int64, from, to string)
 			r.FailureRate = float64(r.Failures) / float64(r.Calls)
 		}
 		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// MXDPEventBodies reads the bodies (body_markdown) of the site's events
+// with the given ids; events without a body are left out. Only the agent's
+// product data tools call it, when the user's question needs the text.
+func (s *Store) MXDPEventBodies(ctx context.Context, siteID int64, ids []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	args := []any{siteID}
+	marks := make([]string, len(ids))
+	for i, id := range ids {
+		marks[i] = "?"
+		args = append(args, id)
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT id, data FROM mxdp_events WHERE site_id = ? AND id IN ("+strings.Join(marks, ", ")+")", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, data string
+		if err := rows.Scan(&id, &data); err != nil {
+			return nil, err
+		}
+		var d struct {
+			Body string `json:"body_markdown"`
+		}
+		if json.Unmarshal([]byte(data), &d) == nil && d.Body != "" {
+			out[id] = d.Body
+		}
 	}
 	return out, rows.Err()
 }
