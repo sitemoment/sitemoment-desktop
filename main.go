@@ -24,6 +24,7 @@ import (
 	"github.com/sitemoment/sitemoment-desktop/internal/google"
 	"github.com/sitemoment/sitemoment-desktop/internal/gscsync"
 	"github.com/sitemoment/sitemoment-desktop/internal/health"
+	"github.com/sitemoment/sitemoment-desktop/internal/mxdpsync"
 	"github.com/sitemoment/sitemoment-desktop/internal/netproxy"
 	"github.com/sitemoment/sitemoment-desktop/internal/paths"
 	"github.com/sitemoment/sitemoment-desktop/internal/rank"
@@ -139,6 +140,7 @@ func main() {
 	bingc := &bing.Client{HTTP: httpc}
 	tokens := &app.GoogleTokens{OAuth: oauth, Secrets: secrets, Config: googleConfig}
 	bingKeys := &app.BingKeys{Secrets: secrets}
+	mxdpTokens := &app.MXDPTokens{Secrets: secrets}
 
 	var wapp *application.App
 	open := func(u string) error { return wapp.Browser.OpenURL(u) }
@@ -178,11 +180,14 @@ func main() {
 	// first place when several sites share an account or key.
 	googleLimiter := &ratelimit.Limiter{Max: 4, Rate: 120, Period: time.Minute}
 	bingLimiter := &ratelimit.Limiter{Rate: 30, Period: time.Minute}
+	// mxdpLimiter paces product data (MXDP) requests per API host.
+	mxdpLimiter := &ratelimit.Limiter{Rate: 60, Period: time.Minute}
 	syncSvc := &app.SyncService{
 		Sources: []app.Source{
 			app.GSCSource{Syncer: &gscsync.Syncer{Store: st, Tokens: tokens, GSC: gsc, Progress: progress, Limiter: googleLimiter}},
 			app.GASource{Syncer: &gasync.Syncer{Store: st, Tokens: tokens, GA: ga, Progress: progress, Limiter: googleLimiter}},
 			app.BingSource{Syncer: &bingsync.Syncer{Store: st, Keys: bingKeys, Bing: bingc, Limiter: bingLimiter}},
+			app.MXDPSource{Syncer: &mxdpsync.Syncer{Store: st, Tokens: mxdpTokens, HTTP: httpc, Limiter: mxdpLimiter}},
 		},
 		Store: st, Emit: emit, Ctx: ctx,
 	}
@@ -233,7 +238,8 @@ func main() {
 			application.NewService(&app.AccountService{Cloud: cl, Open: open}),
 			application.NewService(&app.GoogleService{OAuth: oauth, GSC: gsc, GA: ga, Tokens: tokens, Store: st, Secrets: secrets, Open: open, Emit: dispatch, Config: googleConfig}),
 			application.NewService(&app.BingService{Bing: bingc, Store: st, Secrets: secrets}),
-			application.NewService(&app.SiteService{Store: st, Sync: syncSvc.SyncNow}),
+			application.NewService(&app.SiteService{Store: st, Secrets: secrets, Sync: syncSvc.SyncNow}),
+			application.NewService(&app.ProductService{Store: st, Secrets: secrets, HTTP: httpc, Limiter: mxdpLimiter, Sync: syncSvc.SyncNow}),
 			application.NewService(syncSvc),
 			application.NewService(&app.OverviewService{Store: st}),
 			application.NewService(&app.KeywordService{Store: st, Cloud: cl, Bing: bingc, BingKeys: bingKeys}),
@@ -275,7 +281,8 @@ func main() {
 	go app.RunBackfillLoop(ctx, syncSvc)
 	go updates.Run(ctx, updateSvc, 30*time.Second, time.Hour)
 	// Daily health checks at 08:00 (missed ones as soon as the app is open),
-	// task checks after them and a weekly report per site.
+	// task checks after them and a weekly report per site; old product
+	// data is pruned once a day.
 	go app.RunOpsLoop(ctx, ops, 10*time.Minute)
 
 	if err := wapp.Run(); err != nil {

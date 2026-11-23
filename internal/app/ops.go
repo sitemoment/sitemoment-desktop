@@ -13,6 +13,7 @@ import (
 	"github.com/sitemoment/sitemoment-desktop/internal/google"
 	"github.com/sitemoment/sitemoment-desktop/internal/gscsync"
 	"github.com/sitemoment/sitemoment-desktop/internal/health"
+	"github.com/sitemoment/sitemoment-desktop/internal/mxdpsync"
 	"github.com/sitemoment/sitemoment-desktop/internal/report"
 	"github.com/sitemoment/sitemoment-desktop/internal/store"
 	"github.com/sitemoment/sitemoment-desktop/internal/tasks"
@@ -52,6 +53,8 @@ type Ops struct {
 
 	mu      sync.Mutex
 	running map[int64]bool
+	// prunedDay is the local day the product data was last pruned.
+	prunedDay string
 }
 
 func (o *Ops) now() time.Time {
@@ -255,13 +258,35 @@ func (o *Ops) RunDue(ctx context.Context) {
 	}
 }
 
-// RunOpsLoop runs due health checks now and then every interval until ctx
-// ends (a short interval: the laptop may sleep through 08:00). A function,
+// PruneDaily drops local product data older than mxdpsync.KeepDays, at
+// most once per local day (RunOpsLoop calls it on every tick).
+func (o *Ops) PruneDaily(ctx context.Context) {
+	now := o.now()
+	day := now.Format(store.DayLayout)
+	o.mu.Lock()
+	if o.prunedDay == day {
+		o.mu.Unlock()
+		return
+	}
+	o.mu.Unlock()
+	if _, err := o.Store.PruneMXDP(ctx, now.AddDate(0, 0, -mxdpsync.KeepDays)); err != nil {
+		log.Printf("app: prune product data: %v", err)
+		return
+	}
+	o.mu.Lock()
+	o.prunedDay = day
+	o.mu.Unlock()
+}
+
+// RunOpsLoop prunes old product data once a day and runs due health
+// checks now and then every interval until ctx ends (a short interval: the
+// laptop may sleep through 08:00). A function,
 // not a method, so it is not exposed to the frontend.
 func RunOpsLoop(ctx context.Context, o *Ops, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
+		o.PruneDaily(ctx)
 		o.RunDue(ctx)
 		select {
 		case <-ctx.Done():
