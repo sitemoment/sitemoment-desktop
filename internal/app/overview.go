@@ -99,16 +99,23 @@ func fillDays(from, to time.Time, pts []store.DayPoint) []store.DayPoint {
 	return out
 }
 
-// Tile is a GA4 or Bing KPI: one metric over the source's own newest `days`
-// days, against the period before, with one value per day.
+// Tile is a GA4, Bing or product data (MXDP) KPI: one metric over the
+// source's own newest `days` days, against the period before, with one
+// value per day.
 type Tile struct {
-	Source   string    `json:"source"` // "ga" | "bing"
+	Source   string    `json:"source"` // "ga" | "bing" | "mxdp"
 	Label    string    `json:"label"`
 	From     string    `json:"from"`
 	To       string    `json:"to"`
 	Current  float64   `json:"current"`
 	Previous float64   `json:"previous"`
 	Daily    []float64 `json:"daily"`
+	// Unit is "" for a count and "pct" for a ratio (0–1).
+	Unit string `json:"unit,omitempty"`
+	// LowerBetter marks metrics where a drop is good (errors, 5xx).
+	LowerBetter bool `json:"lowerBetter,omitempty"`
+	// NoPrevious means the period before has no data to compare with.
+	NoPrevious bool `json:"noPrevious,omitempty"`
 }
 
 type tileSource struct {
@@ -118,7 +125,8 @@ type tileSource struct {
 	daily                func(from, to string) ([]store.DayValue, error)
 }
 
-// tiles builds a Tile for every bound source that has data.
+// tiles builds a Tile for every bound source that has data, then the
+// product data tiles (mxdpTiles).
 func (o *OverviewService) tiles(ctx context.Context, site store.Site, days int) ([]Tile, error) {
 	out := []Tile{}
 	for _, s := range []tileSource{
@@ -167,7 +175,11 @@ func (o *OverviewService) tiles(ctx context.Context, site store.Site, days int) 
 		tile.Daily = fillValues(from, to, pts)
 		out = append(out, tile)
 	}
-	return out, nil
+	product, err := mxdpTiles(ctx, o.Store, site, days)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, product...), nil
 }
 
 // fillValues is one value per day in [from, to], 0 where pts has none.

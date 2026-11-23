@@ -3,6 +3,8 @@ package app
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"time"
 
 	"github.com/sitemoment/sitemoment-desktop/internal/gasync"
@@ -45,7 +47,7 @@ type SliceProgress struct {
 // SourceProgress is one site's one data source's (Search Console, GA4,
 // Bing) progress.
 type SourceProgress struct {
-	Source         string          `json:"source"` // "gsc" | "ga" | "bing"
+	Source         string          `json:"source"` // "gsc" | "ga" | "bing" | "mxdp"
 	Label          string          `json:"label"`
 	State          string          `json:"state"`
 	Error          string          `json:"error,omitempty"`
@@ -153,9 +155,52 @@ func (s *SyncService) Progress(ctx context.Context) ([]SiteProgress, error) {
 			sp.Sources = append(sp.Sources, src)
 		}
 
+		if site.MXDPBase != "" {
+			src, err := s.mxdpProgress(ctx, site.ID, paused, running)
+			if err != nil {
+				return nil, err
+			}
+			sp.Sources = append(sp.Sources, src)
+		}
+
 		out = append(out, sp)
 	}
 	return out, nil
+}
+
+// mxdpResourceLabels name MXDP resources in Chinese for the progress table.
+var mxdpResourceLabels = map[string]string{"people": "用户", "events": "事件", "errors": "错误", "requests": "接口", "ai": "AI 调用"}
+
+// mxdpProgress is the 产品数据 row: like Bing, one row without a per-day
+// ledger. It is 回填中 until a sync has caught up with every resource
+// once (mxdpsync only then records the fetch), its slice label lists the
+// resources the token can read and its newest day is the newest day in
+// the local product data.
+func (s *SyncService) mxdpProgress(ctx context.Context, siteID int64, paused, running bool) (SourceProgress, error) {
+	last, err := s.Store.LastFetched(ctx, siteID, "mxdp", "fetch")
+	if err != nil {
+		return SourceProgress{}, err
+	}
+	newest, err := s.Store.MXDPLatestDay(ctx, siteID)
+	if err != nil {
+		return SourceProgress{}, err
+	}
+	label := "全部资源"
+	if prod, err := s.Store.MXDPProduct(ctx, siteID); err == nil {
+		var names []string
+		for _, r := range manifestResources(prod.Manifest) {
+			names = append(names, mxdpResourceLabels[r])
+		}
+		if len(names) > 0 {
+			label = strings.Join(names, " · ")
+		}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return SourceProgress{}, err
+	}
+	src := SourceProgress{Source: "mxdp", Label: sourceLabels["mxdp"]}
+	src.State, src.Error = sourceState(paused, running, s.sourceError(siteID, "mxdp"), last == 0)
+	src.Slices = []SliceProgress{{Slice: "fetch", Label: label, NewestDay: newest, LastFetched: last, State: src.State}}
+	return src, nil
 }
 
 // sourceState picks one of the 5 Chinese progress states for a source:
