@@ -3,6 +3,7 @@ package mxdpsync
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -392,4 +393,26 @@ func TestErrorsNeverCarryTheToken(t *testing.T) {
 	site, _ := e.st.Site(ctx, e.site.ID)
 	_, err = (&Syncer{Store: e.st, Tokens: tokens{e.site.ID: token}, HTTP: empty.Client()}).SyncSite(ctx, site)
 	check("no MXDP", err, mxdp.ErrNotFound)
+}
+
+func TestActiveDayUsesTheServedDay(t *testing.T) {
+	sh := p2loc(t)
+	// occurred_at falls on 2026-11-20 in the manifest's time zone, but the
+	// product says which day it counted (attributes.day); that one wins when valid.
+	at := time.Date(2026, 11, 20, 23, 30, 0, 0, sh).Unix()
+	got := events([]mxdp.Event{
+		{ID: "a", Type: store.ActiveDayType, OccurredAt: at, Attributes: map[string]any{"day": float64(20261119)}},
+		{ID: "b", Type: store.ActiveDayType, OccurredAt: at, Attributes: map[string]any{"day": json.Number("20261118")}},
+		{ID: "c", Type: store.ActiveDayType, OccurredAt: at},
+		{ID: "d", Type: store.ActiveDayType, OccurredAt: at, Attributes: map[string]any{"day": float64(20261340)}},
+		{ID: "e", Type: store.ActiveDayType, OccurredAt: at, Attributes: map[string]any{"day": "20261119"}},
+		{ID: "f", Type: store.ActiveDayType, OccurredAt: at, Attributes: map[string]any{"day": 2026111.9}},
+		{ID: "g", Type: "feedback", OccurredAt: at, Attributes: map[string]any{"day": float64(20261119)}},
+	}, sh)
+	want := map[string]string{"a": "2026-11-19", "b": "2026-11-18", "c": "2026-11-20", "d": "2026-11-20", "e": "2026-11-20", "f": "2026-11-20", "g": "2026-11-20"}
+	for _, e := range got {
+		if e.Day != want[e.ID] {
+			t.Errorf("%s: day %s, want %s", e.ID, e.Day, want[e.ID])
+		}
+	}
 }

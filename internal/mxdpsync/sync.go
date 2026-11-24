@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"time"
 
@@ -311,10 +312,43 @@ func events(items []mxdp.Event, loc *time.Location) []store.MXDPEvent {
 		if len(e.Attributes) > 0 {
 			data["attributes"] = e.Attributes
 		}
+		day := mxdp.DayOf(e.OccurredAt, loc)
+		if e.Type == store.ActiveDayType {
+			if d, ok := attrDay(e.Attributes["day"]); ok {
+				day = d
+			}
+		}
 		out = append(out, store.MXDPEvent{ID: e.ID, PersonID: e.PersonID, Type: e.Type, OccurredAt: e.OccurredAt, UpdatedAt: e.UpdatedAt,
-			Day: mxdp.DayOf(e.OccurredAt, loc), Title: e.Title, Data: jsonOf(data)})
+			Day: day, Title: e.Title, Data: jsonOf(data)})
 	}
 	return out
+}
+
+// attrDay reads an active_day's attributes.day (an int YYYYMMDD, the day
+// the product counted the person active) as YYYY-MM-DD.
+func attrDay(v any) (string, bool) {
+	var n float64
+	switch x := v.(type) {
+	case float64:
+		n = x
+	case json.Number:
+		f, err := x.Float64()
+		if err != nil {
+			return "", false
+		}
+		n = f
+	case int:
+		n = float64(x)
+	case int64:
+		n = float64(x)
+	default:
+		return "", false
+	}
+	if n != math.Trunc(n) || n < 10000101 || n > 99991231 {
+		return "", false
+	}
+	day, err := mxdp.FormatDay(int(n))
+	return day, err == nil
 }
 
 func errorRows(items []mxdp.Error) ([]store.MXDPError, error) {
