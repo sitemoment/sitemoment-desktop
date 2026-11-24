@@ -167,18 +167,21 @@ func TestToolsetAcrossSites(t *testing.T) {
 	}
 }
 
-// fakePortfolio is three sites with different bindings.
+// fakePortfolio is four sites with different bindings; alpha.com's GA4 is
+// behind delta.com's.
 type fakePortfolio struct{}
 
 func (fakePortfolio) Portfolio(_ context.Context, days int) (PortfolioTable, error) {
 	f := func(v float64) *float64 { return &v }
 	h := 88
-	return PortfolioTable{Days: days, Rows: []PortfolioRow{
-		{Host: "alpha.com", Clicks: f(21), PrevClicks: f(7), Impressions: f(210), PrevImpressions: f(70), Sessions: f(35), Health: &h,
-			Sources: []PortfolioSource{{Source: "gsc", Label: "Search Console", State: "已完成", NewestDay: "2026-11-08"}, {Source: "ga", Label: "GA4", State: "回填中", NewestDay: "2026-11-07"}}},
-		{Host: "bravo.com", BingClicks: f(10), Sources: []PortfolioSource{{Source: "gsc", Label: "Search Console", State: "回填中"}, {Source: "bing", Label: "Bing", State: "已完成", NewestDay: "2026-11-05"}}},
-		{Host: "example.com", NewUsers: f(2), ActiveUsers: f(2), Errors: f(7), Rate5xx: f(10.0 / 1010), Sources: []PortfolioSource{{Source: "mxdp", Label: "产品数据", State: "已完成", NewestDay: "2026-11-08"}}},
-	}}, nil
+	return PortfolioTable{Days: days, Ends: []PortfolioEnd{{"gsc", "Search Console", "2026-11-08"}, {"ga", "GA4", "2026-11-07"}, {"bing", "Bing", "2026-11-05"}, {"mxdp", "产品数据", "2026-11-08"}},
+		Rows: []PortfolioRow{
+			{Host: "alpha.com", Clicks: f(21), PrevClicks: f(7), Impressions: f(210), PrevImpressions: f(70), Sessions: f(35), Health: &h,
+				Sources: []PortfolioSource{{Source: "gsc", Label: "Search Console", State: "已完成", NewestDay: "2026-11-08"}, {Source: "ga", Label: "GA4", State: "回填中", NewestDay: "2026-10-28", Behind: true}}},
+			{Host: "bravo.com", BingClicks: f(10), Sources: []PortfolioSource{{Source: "gsc", Label: "Search Console", State: "回填中"}, {Source: "bing", Label: "Bing", State: "已完成", NewestDay: "2026-11-05"}}},
+			{Host: "example.com", NewUsers: f(2), ActiveUsers: f(2), Errors: f(7), Rate5xx: f(10.0 / 1010), Sources: []PortfolioSource{{Source: "mxdp", Label: "产品数据", State: "已完成", NewestDay: "2026-11-08"}}},
+			{Host: "delta.com", Sessions: f(40), Sources: []PortfolioSource{{Source: "ga", Label: "GA4", State: "已完成", NewestDay: "2026-11-07"}}},
+		}}, nil
 }
 
 func TestSitesOverview(t *testing.T) {
@@ -194,7 +197,7 @@ func TestSitesOverview(t *testing.T) {
 			Rows []map[string]any
 		}
 		ok(t, json.Unmarshal([]byte(res.Text), &out))
-		if out.Days != c.want || len(out.Rows) != 3 {
+		if out.Days != c.want || len(out.Rows) != 4 {
 			t.Fatalf("days %v = %s", c.days, res.Text)
 		}
 		if c.days != 7.0 {
@@ -222,7 +225,16 @@ func TestSitesOverview(t *testing.T) {
 		if !strings.Contains(res.Text, "null = 没有绑定或还没有数据") {
 			t.Errorf("no note on nulls: %s", res.Text)
 		}
-		if res.Card == nil || res.Card.Title != "全部站点 · 7 天" || len(res.Card.Rows) != 3 || res.Card.Rows[1][1] != "—" || res.Card.Rows[1][4] != 10.0 || res.Card.Rows[0][5] != 88 {
+		// The common end day per source, and alpha.com's GA4 marked behind.
+		if !strings.Contains(res.Text, `"ends":[{"source":"gsc","day":"2026-11-08"},{"source":"ga","day":"2026-11-07"},{"source":"bing","day":"2026-11-05"},{"source":"mxdp","day":"2026-11-08"}]`) ||
+			!strings.Contains(res.Text, `{"source":"ga","state":"回填中","newestDay":"2026-10-28","behind":true}`) || strings.Count(res.Text, `"behind":true`) != 1 ||
+			!strings.Contains(res.Text, "不要直接比较或相加") {
+			t.Errorf("ends / behind = %s", res.Text)
+		}
+		if res.Card == nil || !strings.Contains(res.Card.Note, "截至 Search Console 2026-11-08、GA4 2026-11-07、Bing 2026-11-05、产品数据 2026-11-08") || !strings.Contains(res.Card.Note, "数据落后") {
+			t.Errorf("card note = %+v", res.Card)
+		}
+		if res.Card == nil || res.Card.Title != "全部站点 · 7 天" || len(res.Card.Rows) != 4 || res.Card.Rows[1][1] != "—" || res.Card.Rows[1][4] != 10.0 || res.Card.Rows[0][5] != 88 {
 			t.Errorf("card = %+v", res.Card)
 		}
 	}

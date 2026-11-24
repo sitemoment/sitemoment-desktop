@@ -139,8 +139,15 @@ type tileSource struct {
 }
 
 // tiles builds a Tile for every bound source that has data, then the
-// product data tiles (mxdpTiles).
+// product data tiles (mxdpTiles), each over its source's own newest days.
 func (o *OverviewService) tiles(ctx context.Context, site store.Site, days int) ([]Tile, error) {
+	return o.tilesEnding(ctx, site, days, nil)
+}
+
+// tilesEnding is tiles with the window of a source in ends (by source:
+// "ga", "bing", "mxdp") ending at that day instead of the source's newest
+// day; the 全部站点 page uses it to give every site the same end day.
+func (o *OverviewService) tilesEnding(ctx context.Context, site store.Site, days int, ends map[string]string) ([]Tile, error) {
 	out := []Tile{}
 	for _, s := range []tileSource{
 		{site.GAProperty != "", "ga", "date", "sessions", "会话",
@@ -170,6 +177,9 @@ func (o *OverviewService) tiles(ctx context.Context, site store.Site, days int) 
 		if err != nil {
 			return nil, err
 		}
+		if w, err = atEnd(w, ends[s.source]); err != nil {
+			return nil, err
+		}
 		from, to, _, _ := w.bounds()
 		tile := Tile{Source: s.source, Metric: s.metric, Label: s.label, From: w.From, To: w.To}
 		if tile.Current, err = s.total(w.From, w.To); err != nil {
@@ -185,7 +195,7 @@ func (o *OverviewService) tiles(ctx context.Context, site store.Site, days int) 
 		tile.Daily = fillValues(from, to, pts)
 		out = append(out, tile)
 	}
-	product, err := mxdpTiles(ctx, o.Store, site, days)
+	product, err := mxdpTiles(ctx, o.Store, site, days, ends["mxdp"])
 	if err != nil {
 		return nil, err
 	}

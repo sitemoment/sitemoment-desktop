@@ -126,11 +126,18 @@ type Portfolio interface {
 }
 
 // PortfolioTable is every site's numbers for the last Days days, each
-// source ending at its own newest day. Nil numbers: the source is not
-// bound or has no data.
+// source ending at its day in Ends for every site that is not behind (see
+// PortfolioSource.Behind). Nil numbers: the source is not bound or has no
+// data.
 type PortfolioTable struct {
 	Days int
+	Ends []PortfolioEnd
 	Rows []PortfolioRow
+}
+
+// PortfolioEnd is the common end day of a source's numbers.
+type PortfolioEnd struct {
+	Source, Label, Day string
 }
 
 // PortfolioRow is one site of the table.
@@ -145,15 +152,18 @@ type PortfolioRow struct {
 }
 
 // PortfolioSource is a bound source: its sync state and newest day ("" none).
+// Behind: the site's newest day is more than 3 days before the latest
+// site's, so its numbers end at its own newest day, not the common one.
 type PortfolioSource struct {
 	Source, Label, State, NewestDay string
+	Behind                          bool
 }
 
 func sitesTools() []*Tool {
 	return []*Tool{{
 		Name: "sites_overview", Label: "全部站点", Kind: KindLocal,
 		Description: "免费，本机数据。本机所有站点并排的数字：GSC 点击和展示（带上期）、GA4 会话、Bing 点击、健康分、产品数据的新增用户、活跃用户、当前版本错误数、5xx 比例，" +
-			"以及每个数据源的同步状态和数据最新到哪天。每个数据源按自己最新的一天往前算 days 天；null 表示没有绑定或还没有数据（不是 0）。跨站点比较、找出要先看哪个站点时先用它，再用其他本机数据工具的 site 参数深入单个站点。",
+			"以及每个数据源的同步状态和数据最新到哪天。每个数据源所有站点截止到同一天（ends）往前算 days 天；比别的站点落后超过 3 天的站点标 behind，按它自己最新的一天算；null 表示没有绑定或还没有数据（不是 0）。跨站点比较、找出要先看哪个站点时先用它，再用其他本机数据工具的 site 参数深入单个站点。",
 		Params:  schema(`{"type":"object","properties":{"days":{"type":"integer","enum":[7,28,90],"description":"最近多少天，默认 28"}}}`),
 		Subject: func(a map[string]any) string { return fmt.Sprintf("%d 天", portfolioDays(a)) },
 		Run:     runSitesOverview,
@@ -182,6 +192,11 @@ func runSitesOverview(ctx context.Context, env *Env, args map[string]any) (*Resu
 		Source    string `json:"source"`
 		State     string `json:"state,omitempty"`
 		NewestDay string `json:"newestDay"`
+		Behind    bool   `json:"behind,omitempty"`
+	}
+	type end struct {
+		Source string `json:"source"`
+		Day    string `json:"day"`
 	}
 	type row struct {
 		Site            string   `json:"site"`
@@ -207,6 +222,12 @@ func runSitesOverview(ctx context.Context, env *Env, args map[string]any) (*Resu
 		}
 		return round(*v, 0)
 	}
+	ends, endText := []end{}, []string{}
+	for _, e := range tab.Ends {
+		ends = append(ends, end{Source: e.Source, Day: e.Day})
+		endText = append(endText, e.Label+" "+e.Day)
+	}
+	behind := 0
 	for _, r := range tab.Rows {
 		o := row{Site: r.Host, Clicks: r.Clicks, PrevClicks: r.PrevClicks, Impressions: r.Impressions, PrevImpressions: r.PrevImpressions,
 			Sessions: r.Sessions, BingClicks: r.BingClicks, Health: r.Health, NewUsers: r.NewUsers, ActiveUsers: r.ActiveUsers, Errors: r.Errors, Sources: []source{}}
@@ -215,7 +236,10 @@ func runSitesOverview(ctx context.Context, env *Env, args map[string]any) (*Resu
 			o.Rate5xx = &v
 		}
 		for _, s := range r.Sources {
-			o.Sources = append(o.Sources, source{Source: s.Source, State: s.State, NewestDay: s.NewestDay})
+			o.Sources = append(o.Sources, source{Source: s.Source, State: s.State, NewestDay: s.NewestDay, Behind: s.Behind})
+			if s.Behind {
+				behind++
+			}
 		}
 		rows = append(rows, o)
 		if len(card.Rows) < 20 {
@@ -226,9 +250,17 @@ func runSitesOverview(ctx context.Context, env *Env, args map[string]any) (*Resu
 			card.Rows = append(card.Rows, []any{r.Host, cell(r.Clicks), cell(r.Impressions), cell(r.Sessions), cell(r.BingClicks), health, cell(r.NewUsers), cell(r.Errors)})
 		}
 	}
-	card.Note = fmt.Sprintf("本机数据 · %d 个站点 · 每个数据源按自己最新的一天往前算 %d 天；— 表示没有绑定或没有数据", len(rows), tab.Days)
-	res := map[string]any{"source": "全部站点（本机数据）", "days": tab.Days,
-		"note": "每个数据源按自己最新的一天往前算 days 天，prev* 是之前同样长度的时段；null = 没有绑定或还没有数据，不是 0。activeUsers 是去重人数，rate5xx 是 0–1 的比例，都不能跨站点相加。",
+	card.Note = fmt.Sprintf("本机数据 · %d 个站点 · %d 天", len(rows), tab.Days)
+	if len(endText) > 0 {
+		card.Note += " · 截至 " + strings.Join(endText, "、")
+	}
+	if behind > 0 {
+		card.Note += " · 数据落后的站点按自己最新的一天算"
+	}
+	card.Note += "；— 表示没有绑定或没有数据"
+	res := map[string]any{"source": "全部站点（本机数据）", "days": tab.Days, "ends": ends,
+		"note": "每个数据源所有站点都截止到 ends 里的那一天往前算 days 天，prev* 是之前同样长度的时段；sources 里 behind=true 的站点这个数据源比别的站点落后超过 3 天，它这个来源的数字按它自己的 newestDay 往前算，和别的站点不是同一段日子，不要直接比较或相加。" +
+			"null = 没有绑定或还没有数据，不是 0。activeUsers 是去重人数，rate5xx 是 0–1 的比例，都不能跨站点相加。",
 		"rows": rows}
 	return &Result{Text: fitRows(res, &rows), Card: card}, nil
 }

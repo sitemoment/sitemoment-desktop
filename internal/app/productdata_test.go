@@ -135,12 +135,12 @@ func TestProductSummaryAndTiles(t *testing.T) {
 func TestProductTilesNeedBindingAndData(t *testing.T) {
 	st := openStore(t)
 	site, _ := st.AddSite(ctx, "example.com", 1)
-	if tiles, err := mxdpTiles(ctx, st, site, 28); err != nil || len(tiles) != 0 {
+	if tiles, err := mxdpTiles(ctx, st, site, 28, ""); err != nil || len(tiles) != 0 {
 		t.Fatalf("unbound tiles = %+v, %v", tiles, err)
 	}
 	st.BindMXDP(ctx, site.ID, "https://example.com/mxdp/v1")
 	site, _ = st.Site(ctx, site.ID)
-	if tiles, err := mxdpTiles(ctx, st, site, 28); err != nil || len(tiles) != 0 {
+	if tiles, err := mxdpTiles(ctx, st, site, 28, ""); err != nil || len(tiles) != 0 {
 		t.Fatalf("no data tiles = %+v, %v", tiles, err)
 	}
 	p := &ProductService{Store: st, Secrets: secret.NewMemory()}
@@ -150,7 +150,7 @@ func TestProductTilesNeedBindingAndData(t *testing.T) {
 	}
 	// Only ops data: no user tiles.
 	st.PutMXDPRequests(ctx, site.ID, []store.MXDPRequest{{ID: "x", Day: "2026-11-08", Route: "GET /", Total: 4, Status5xx: 1}}, "", 1)
-	tiles, err := mxdpTiles(ctx, st, site, 7)
+	tiles, err := mxdpTiles(ctx, st, site, 7, "")
 	if err != nil || len(tiles) != 1 || tiles[0].Label != "5xx 比例" || tiles[0].Current != 0.25 || !tiles[0].NoPrevious {
 		t.Fatalf("ops-only tiles = %+v, %v", tiles, err)
 	}

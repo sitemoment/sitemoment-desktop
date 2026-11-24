@@ -66,6 +66,15 @@ func dayWindow(latest string, days int) (ProductWindow, error) {
 	return w, nil
 }
 
+// atEnd is w moved to end at end (YYYY-MM-DD), same number of days; w
+// itself when end is "" or w has no data.
+func atEnd(w ProductWindow, end string) (ProductWindow, error) {
+	if end == "" || !w.HasData() {
+		return w, nil
+	}
+	return dayWindow(end, w.Days)
+}
+
 // fillDayValues is one DayValue per day in [from, to], 0 where pts has none.
 func fillDayValues(from, to time.Time, pts []store.DayValue) []store.DayValue {
 	by := make(map[string]float64, len(pts))
@@ -81,8 +90,9 @@ func fillDayValues(from, to time.Time, pts []store.DayValue) []store.DayValue {
 }
 
 // mxdpTiles are the overview's product tiles (新增用户, 活跃用户, 错误（当前版本）,
-// 5xx 比例) for a site bound to MXDP, each only when its data is there.
-func mxdpTiles(ctx context.Context, st *store.Store, site store.Site, days int) ([]Tile, error) {
+// 5xx 比例) for a site bound to MXDP, each only when its data is there. The
+// window ends at end when it is given, otherwise at the newest day.
+func mxdpTiles(ctx context.Context, st *store.Store, site store.Site, days int, end string) ([]Tile, error) {
 	out := []Tile{}
 	if site.MXDPBase == "" {
 		return out, nil
@@ -90,6 +100,9 @@ func mxdpTiles(ctx context.Context, st *store.Store, site store.Site, days int) 
 	w, err := productWindow(ctx, st, site.ID, days)
 	if err != nil || !w.HasData() {
 		return out, err
+	}
+	if w, err = atEnd(w, end); err != nil {
+		return nil, err
 	}
 	from, to, prevFrom, prevTo := w.bounds()
 	counts, err := st.MXDPCounts(ctx, site.ID)
@@ -241,7 +254,7 @@ func (p *ProductService) Summary(ctx context.Context, siteID int64, days int) (P
 	if err != nil {
 		return s, err
 	}
-	if s.Tiles, err = mxdpTiles(ctx, p.Store, site, days); err != nil {
+	if s.Tiles, err = mxdpTiles(ctx, p.Store, site, days, ""); err != nil {
 		return s, err
 	}
 	w := s.Window

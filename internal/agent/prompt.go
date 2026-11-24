@@ -187,7 +187,7 @@ func allSitesText(sites []siteContext, portfolio bool) string {
 		fmt.Fprintf(&sb, "  - %s：%s\n", s.Host, strings.Join(parts, "；"))
 	}
 	if portfolio {
-		sb.WriteString("- 先用「全部站点」看所有站点并排的数字（每个数据源按自己最新的一天往前算），找出要先看的站点；")
+		sb.WriteString("- 先用「全部站点」看所有站点并排的数字（每个数据源所有站点截止到同一天，落后超过 3 天的站点单独标出），找出要先看的站点；")
 	} else {
 		sb.WriteString("- ")
 	}
