@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   change, coverageText, fmtBytes, fmtCompact, fmtCredits, fmtDate, fmtDateTime, fmtPct, guessBingSite, guessGAProperty, guessProperty, healthState,
   kdClass, metricNote, niceScale, nextBackfillText, nextHumanRun, noticeTarget, outcomeText, posChange, sliceLabel, sliceStateText, syncStatusLabel,
-  codeLocation, fmtMs, repoLocation, scopesText, tileDelta, tileSource, tileValue,
+  codeLocation, fmtMs, repoLocation, scopesText, tileDelta, tileSource, tileValue, otherPeriod, cappedCount,
 } from "./format";
 import type { RunView, SliceProgress, SourceProgress, SyncStatus, Tile } from "./types";
 
@@ -22,6 +22,16 @@ describe("format", () => {
   });
   it("formats byte counts below a megabyte as KB", () => {
     expect(fmtBytes(524288)).toBe("512.0 KB");
+  });
+  it("tells data of another period from the selected one", () => {
+    expect(otherPeriod(undefined, 28)).toBe(false);
+    expect(otherPeriod(28, 28)).toBe(false);
+    expect(otherPeriod(28, 7)).toBe(true);
+  });
+  it("shows a full capped list as limit+", () => {
+    expect(cappedCount(0, 50)).toBe("0");
+    expect(cappedCount(49, 50)).toBe("49");
+    expect(cappedCount(50, 50)).toBe("50+");
   });
   it("compares periods", () => {
     expect(change(120, 100)).toEqual({ text: "+20.0%", up: true });

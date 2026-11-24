@@ -26,7 +26,7 @@ export function OverviewPage({ site, status, paused, onChanged, onOpenHealth }: 
   // sources (GA4, Bing, product data) still have their tiles.
   useEffect(() => {
     let live = true;
-    api.overview(site.id, days).then((o) => live && setOv(o)).catch((e) => live && setErr(errText(e)));
+    api.overview(site.id, days).then((o) => { if (live) { setOv(o); setErr(""); } }).catch((e) => live && setErr(errText(e)));
     return () => { live = false; };
   }, [site.id, site.gscProperty, site.gaProperty, site.bingSite, site.mxdpBase, days, status?.at]);
 
@@ -49,7 +49,7 @@ export function OverviewPage({ site, status, paused, onChanged, onOpenHealth }: 
   const tilesOnly = kpis === "tiles" && ov ? <TilesRow tiles={ov.tiles} /> : null;
   if (!site.gscProperty) {
     return (
-      <BindGSC site={site} onBound={onChanged} lead={tilesOnly}>
+      <BindGSC site={site} onBound={onChanged} lead={<>{err && <p className="error kw-msg">{err}</p>}{tilesOnly}</>}>
         <BindSources site={site} onChanged={onChanged} />
       </BindGSC>
     );
@@ -70,7 +70,7 @@ export function OverviewPage({ site, status, paused, onChanged, onOpenHealth }: 
         </button>
       </div>
       <div className="content">
-        {err && <p className="error">{err}</p>}
+        {err && <p className="error kw-msg">{err}</p>}
         {kpis !== "full" || !ov ? (
           <>
             {tilesOnly}

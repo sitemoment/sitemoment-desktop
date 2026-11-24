@@ -94,6 +94,13 @@ describe("portfolio sources", () => {
     expect(sourceClass({ source: "bing", label: "Bing", state: "失败", newestDay: "", behind: false })).toBe("st-bad");
     expect(sourceClass({ source: "ga", label: "GA4", state: "", newestDay: "2026-11-07", behind: false })).toBe("");
   });
+  it("marks a source that is behind the other sites", () => {
+    const behind = { source: "gsc", label: "Search Console", state: "已完成", newestDay: "2026-11-08", behind: true } as const;
+    expect(sourceText(behind)).toBe("GSC 11-08 · 落后");
+    expect(sourceClass(behind)).toBe("st-warn");
+    expect(sourceText({ ...behind, state: "失败" })).toBe("GSC 11-08 · 失败 · 落后");
+    expect(sourceClass({ ...behind, state: "失败" })).toBe("st-bad");
+  });
 });
 
 describe("overview KPIs", () => {

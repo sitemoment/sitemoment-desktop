@@ -258,3 +258,11 @@ export function repoLocation(sourceRoot: string, file: string, line: number): st
 /** MXDP token scopes in Chinese. */
 const scopeNames: Record<string, string> = { people: "用户和事件", ops: "错误、接口、AI" };
 export const scopesText = (scopes: string[]) => (scopes.length ? scopes.map((s) => scopeNames[s] ?? s).join(" · ") : "—");
+
+/** Whether shown data was fetched for another period (days) than the one
+ * selected now: it is dimmed while the new period loads, and dropped if that
+ * request fails, so old numbers never sit under the new label. */
+export const otherPeriod = (shownDays: number | undefined, days: number) => shownDays !== undefined && shownDays !== days;
+
+/** A count from a list the backend caps at limit rows: "50+" when the list is full. */
+export const cappedCount = (n: number, limit: number) => (n >= limit ? `${limit}+` : String(n));

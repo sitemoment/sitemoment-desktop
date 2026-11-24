@@ -181,6 +181,8 @@ function BindBing({ site, onChanged, onError }: Props) {
 export function BindMXDP({ site, onChanged, onError }: Props) {
   const [editing, setEditing] = useState(false);
   const [info, setInfo] = useState<ProductInfo | null>(null);
+  // The info request has answered (or failed): stop saying it is loading.
+  const [settled, setSettled] = useState(false);
   const [base, setBase] = useState("");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
@@ -191,7 +193,12 @@ export function BindMXDP({ site, onChanged, onError }: Props) {
       return;
     }
     let live = true;
-    api.productInfo(site.id).then((i) => live && setInfo(i)).catch((e) => live && onError(errText(e)));
+    setInfo(null);
+    setSettled(false);
+    api.productInfo(site.id)
+      .then((i) => live && setInfo(i))
+      .catch((e) => live && onError(errText(e)))
+      .finally(() => live && setSettled(true));
     return () => { live = false; };
   }, [site.id, site.mxdpBase, onError]);
 
@@ -228,7 +235,7 @@ export function BindMXDP({ site, onChanged, onError }: Props) {
         <span className="src-name">产品数据（MXDP）</span>
         {site.mxdpBase ? (
           <span className="src-main">
-            <span>{p ? `${p.name || p.productId} · 版本 ${p.currentRelease || "—"}` : "读取产品信息…"}</span>
+            <span>{p ? `${p.name || p.productId} · 版本 ${p.currentRelease || "—"}` : settled ? "还没有读到产品信息" : "读取产品信息…"}</span>
             <small className="mono">{site.mxdpBase}{p ? ` · 权限：${scopesText(p.scopes)}` : ""}{info?.syncedAt ? ` · 同步于 ${fmtDateTime(info.syncedAt)}` : ""}</small>
           </span>
         ) : <span className="mono">未绑定</span>}

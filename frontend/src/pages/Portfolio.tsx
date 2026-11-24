@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, errText } from "../api";
-import { change, fmtInt, fmtPct } from "../format";
+import { change, fmtInt, fmtPct, otherPeriod } from "../format";
 import {
   behindSource, behindText, endsText, nextSort, skippedSites, sortRows, sourceClass, sourceText, totals, type PortfolioKey, type PortfolioSort,
 } from "../portfolio";
@@ -48,13 +48,18 @@ export function PortfolioPage({ rev, onOpen }: { rev: number; onOpen: (siteId: n
 
   useEffect(() => {
     let live = true;
-    api.portfolio(days).then((p) => { if (live) { setPf(p); setErr(""); } }).catch((e) => live && setErr(errText(e)));
+    api.portfolio(days).then((p) => { if (live) { setPf(p); setErr(""); } }).catch((e) => {
+      if (!live) return;
+      setErr(errText(e));
+      setPf((cur) => (cur && !otherPeriod(cur.days, days) ? cur : null));
+    });
     return () => { live = false; };
   }, [days, rev]);
 
   const rows = useMemo(() => sortRows(pf?.rows ?? [], sort), [pf, sort]);
   const sum = useMemo(() => totals(pf?.rows ?? []), [pf]);
   const skipped = useMemo(() => skippedSites(pf?.rows ?? []), [pf]);
+  const stale = otherPeriod(pf?.days, days);
 
   return (
     <>
@@ -66,11 +71,11 @@ export function PortfolioPage({ rev, onOpen }: { rev: number; onOpen: (siteId: n
         </div>
       </div>
       <div className="content">
-        {err && <p className="error">{err}</p>}
+        {err && <p className="error kw-msg">{err}</p>}
         {pf && pf.rows.length === 0 && <div className="empty">还没有站点。</div>}
         {pf && pf.rows.length > 0 && (
-          <section className="panel">
-            <div className="ptable-wrap">
+          <section className={"panel" + (stale ? " stale" : "")}>
+            <div className="table-wrap">
             <table className="qtable ptable">
               <thead>
                 <tr>
@@ -125,7 +130,7 @@ export function PortfolioPage({ rev, onOpen }: { rev: number; onOpen: (siteId: n
             </div>
             {pf.ends.length > 0 && <p className="src-note">{endsText(pf.ends)}</p>}
             <p className="src-note">
-              每个数据源所有站点都截止到同一天往前算 {days} 天，变化和上一个同样长度的时段比较；「—」表示没有绑定或还没有数据。
+              每个数据源所有站点都截止到同一天往前算 {pf.days} 天，变化和上一个同样长度的时段比较；「—」表示没有绑定或还没有数据。
               某个站点的数据比其他站点落后超过 3 天时，这一项按它自己最新的一天算，显示为灰色，不计入合计。
               合计只加可以相加的数（点击、展示、会话、新增用户、错误），健康分、活跃用户和 5xx 比例不合计。数据都在本机。
             </p>

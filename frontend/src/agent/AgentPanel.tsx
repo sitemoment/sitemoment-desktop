@@ -56,6 +56,10 @@ export function AgentPanel({ site, account, modelRev, onOpenSettings, onCreditsU
   const setScope = (s: AgentScope) => { saveScope(s); setScopeState(s); };
   const siteId = scopeSiteId(site, scope);
   const all = siteId === 0;
+  // The scope (site or 全部站点) the panel shows now: a session list that
+  // comes back after the scope or the site changed is for the other scope.
+  const siteRef = useRef(siteId);
+  useEffect(() => { siteRef.current = siteId; }, [siteId]);
 
   const loadModel = useCallback(() => {
     api.modelLabel().then((l) => { setModel(l); setModelErr(""); }, (e) => { setModel(""); setModelErr(errText(e)); });
@@ -63,6 +67,7 @@ export function AgentPanel({ site, account, modelRev, onOpenSettings, onCreditsU
   const loadSessions = useCallback(async (keep?: number | null) => {
     if (siteId === null) return;
     const list = await api.sessions(siteId);
+    if (siteRef.current !== siteId) return;
     setSessions(list);
     setSessionId((cur) => {
       const want = keep !== undefined ? keep : cur;
@@ -76,9 +81,11 @@ export function AgentPanel({ site, account, modelRev, onOpenSettings, onCreditsU
   // Reload the model label when the settings or the sign-in change.
   useEffect(loadModel, [loadModel, modelRev, account?.signedIn]);
   useEffect(() => {
+    let live = true;
     setSessions([]);
     setSessionId(null);
-    loadSessions(null).catch((e) => setErr(errText(e)));
+    loadSessions(null).catch((e) => live && setErr(errText(e)));
+    return () => { live = false; };
   }, [loadSessions]);
   useEffect(() => {
     if (sessionId === null) {
@@ -205,7 +212,7 @@ export function AgentPanel({ site, account, modelRev, onOpenSettings, onCreditsU
             }} />
           <div className="composer-bar">
             {site && (
-              <select className="chip" value={scope} disabled={running} title="会话范围" onChange={(e) => setScope(e.target.value as AgentScope)}>
+              <select className="chip" value={scope} disabled={running || busy || session?.status === "awaiting_confirm"} title="会话范围" onChange={(e) => setScope(e.target.value as AgentScope)}>
                 <option value="site">站点：{site.host}</option>
                 <option value="all">全部站点</option>
               </select>

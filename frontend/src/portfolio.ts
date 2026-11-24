@@ -88,15 +88,17 @@ export function behindText(s: PortfolioSource, key: PortfolioKey): string {
   return `数据只到 ${s.newestDay.slice(5)}` + ((additiveKeys as readonly string[]).includes(key) ? "，未计入合计" : "");
 }
 
-/** A source in the table's data column: "GSC 11-08", "Bing 无数据", with the sync state when it is not done. */
+/** A source in the table's data column: "GSC 11-08", "Bing 无数据", with the
+ * sync state when it is not done and "落后" when it ends before the other sites. */
 export function sourceText(s: PortfolioSource): string {
   const day = s.newestDay ? s.newestDay.slice(5) : "无数据";
   const state = s.state && s.state !== "已完成" ? ` · ${s.state}` : "";
-  return `${shortSource[s.source]} ${day}${state}`;
+  return `${shortSource[s.source]} ${day}${state}${s.behind ? " · 落后" : ""}`;
 }
 
-/** The colour class of a source's sync state. */
-export const sourceClass = (s: PortfolioSource) => (s.state === "失败" ? "st-bad" : s.state === "回填中" || s.state === "同步中" ? "st-warn" : "");
+/** The colour class of a source: failed, still syncing or behind the other sites. */
+export const sourceClass = (s: PortfolioSource) =>
+  s.state === "失败" ? "st-bad" : s.state === "回填中" || s.state === "同步中" || s.behind ? "st-warn" : "";
 
 /** Which KPIs the overview shows: the Search Console row plus tiles once it
  * has data, otherwise just the tiles of the other bound sources that have data. */

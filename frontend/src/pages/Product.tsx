@@ -3,7 +3,7 @@ import { api, errText } from "../api";
 import { BindSources } from "../components/BindSources";
 import { ClicksChart } from "../components/ClicksChart";
 import { Spark, TileKpi } from "../components/KpiRow";
-import { change, codeLocation, fmtCompact, fmtDateTime, fmtInt, fmtMs, fmtPct, repoLocation } from "../format";
+import { cappedCount, change, codeLocation, fmtCompact, fmtDateTime, fmtInt, fmtMs, fmtPct, otherPeriod, repoLocation } from "../format";
 import type {
   DayPoint, DayValue, ProductAI, ProductErrorDetail, ProductErrorStat, ProductErrors, ProductEvents, ProductRequests, ProductSummary, Site, SyncStatus,
 } from "../types";
@@ -12,6 +12,16 @@ import type {
 // titles) is rendered as React text children, never as HTML.
 
 const points = (vs: DayValue[]): DayPoint[] => vs.map((v) => ({ day: v.day, clicks: v.value, impressions: 0 }));
+
+/** The most error groups the backend lists (store.MXDPErrors' default limit). */
+const ERROR_LIST_LIMIT = 50;
+
+type Windowed = { window: { days: number } };
+/** What to keep when a request for days failed: the data shown so far only
+ * if it is for the same period, never old numbers under a new period. */
+const keepSamePeriod = <T extends Windowed>(days: number) => (cur: T | null) => (cur && !otherPeriod(cur.window.days, days) ? cur : null);
+/** " stale" while the shown data is for another period than days. */
+const staleClass = (d: Windowed | null, days: number) => (otherPeriod(d?.window.days, days) ? " stale" : "");
 
 /** 产品: the site's product data (MXDP) — users and events, errors, requests, AI calls. */
 export function ProductPage({ site, status, paused, onChanged }: { site: Site; status?: SyncStatus; paused?: boolean; onChanged: () => void }) {
@@ -23,7 +33,9 @@ export function ProductPage({ site, status, paused, onChanged }: { site: Site; s
   useEffect(() => {
     if (!site.mxdpBase) return;
     let live = true;
-    api.productSummary(site.id, days).then((s) => live && setSum(s)).catch((e) => live && setErr(errText(e)));
+    api.productSummary(site.id, days)
+      .then((s) => { if (live) { setSum(s); setErr(""); } })
+      .catch((e) => { if (live) { setErr(errText(e)); setSum(keepSamePeriod<ProductSummary>(days)); } });
     return () => { live = false; };
   }, [site.id, site.mxdpBase, days, status?.at]);
 
@@ -42,6 +54,7 @@ export function ProductPage({ site, status, paused, onChanged }: { site: Site; s
   const w = sum?.window;
   const hasData = Boolean(w?.to);
   const resources = sum?.info.resources ?? [];
+  const stale = staleClass(sum, days);
   return (
     <>
       <div className="toolbar">
@@ -63,8 +76,8 @@ export function ProductPage({ site, status, paused, onChanged }: { site: Site; s
         )}
         {sum && hasData && (
           <>
-            {sum.tiles.length > 0 && <div className="kpis">{sum.tiles.map((t) => <TileKpi key={t.label} t={t} />)}</div>}
-            {(resources.includes("people") || resources.includes("events")) && <UsersSection sum={sum} siteId={site.id} />}
+            {sum.tiles.length > 0 && <div className={"kpis" + stale}>{sum.tiles.map((t) => <TileKpi key={t.label} t={t} />)}</div>}
+            {(resources.includes("people") || resources.includes("events")) && <UsersSection sum={sum} siteId={site.id} stale={stale} />}
             {resources.includes("errors") && <ErrorsSection siteId={site.id} days={days} rev={status?.at} />}
             {resources.includes("requests") && <RequestsSection siteId={site.id} days={days} rev={status?.at} />}
             {resources.includes("ai") && <AISection siteId={site.id} days={days} rev={status?.at} />}
@@ -79,7 +92,7 @@ export function ProductPage({ site, status, paused, onChanged }: { site: Site; s
   );
 }
 
-function UsersSection({ sum, siteId }: { sum: ProductSummary; siteId: number }) {
+function UsersSection({ sum, siteId, stale }: { sum: ProductSummary; siteId: number; stale: string }) {
   const [metric, setMetric] = useState<"active" | "new">(sum.activeDaily.some((d) => d.value > 0) ? "active" : "new");
   const [type, setType] = useState("");
   const [events, setEvents] = useState<ProductEvents | null>(null);
@@ -87,7 +100,7 @@ function UsersSection({ sum, siteId }: { sum: ProductSummary; siteId: number }) 
   const w = sum.window;
   useEffect(() => {
     let live = true;
-    api.productEvents(siteId, type, 30).then((e) => live && setEvents(e)).catch((e) => live && setErr(errText(e)));
+    api.productEvents(siteId, type, 30).then((e) => { if (live) { setEvents(e); setErr(""); } }).catch((e) => live && setErr(errText(e)));
     return () => { live = false; };
   }, [siteId, type, w.to]);
 
@@ -97,7 +110,7 @@ function UsersSection({ sum, siteId }: { sum: ProductSummary; siteId: number }) 
   const label = metric === "active" ? "每日活跃用户" : "每日新增用户";
   return (
     <>
-      <section className="panel">
+      <section className={"panel" + stale}>
         <div className="chart-head">
           <div>
             <div className="chart-title">{label} · 本期与上期</div>
@@ -115,7 +128,7 @@ function UsersSection({ sum, siteId }: { sum: ProductSummary; siteId: number }) 
         <ClicksChart cur={points(cur)} prev={points(prev)} label={label} />
         {metric === "active" && <p className="src-note">每天按 active_day 事件计人数；本期、上期的合计是每天人数相加，不是去重人数（去重人数见上面的「活跃用户」）。</p>}
       </section>
-      <section className="panel">
+      <section className={"panel" + stale}>
         <h2>事件类型 <span className="mono">{w.from} 至 {w.to}</span></h2>
         <table className="qtable">
           <thead><tr><th>类型</th><th>说明</th><th className="num">事件</th><th className="num">人数</th><th className="num">对比上期</th><th>每天</th></tr></thead>
@@ -162,23 +175,31 @@ function ErrorsSection({ siteId, days, rev }: { siteId: number; days: number; re
   const [err, setErr] = useState("");
   useEffect(() => {
     let live = true;
-    api.productErrors(siteId, days, all).then((d) => live && setData(d)).catch((e) => live && setErr(errText(e)));
+    api.productErrors(siteId, days, all)
+      .then((d) => { if (live) { setData(d); setErr(""); } })
+      .catch((e) => { if (live) { setErr(errText(e)); setData(keepSamePeriod<ProductErrors>(days)); } });
     return () => { live = false; };
   }, [siteId, days, all, rev]);
+  // The toggle shows what the list holds: without a current release the
+  // backend lists every release whatever was asked, and 当前版本 is not offered.
+  const shownAll = data ? data.allReleases : all;
+  const n = data?.errors.length ?? 0;
   return (
-    <section className="panel">
+    <section className={"panel" + staleClass(data, days)}>
       <h2>
         错误
         <span className="mono">
-          {data && (data.allReleases ? "全部版本" : `当前版本 ${data.release} 里仍在发生的`)} · {data?.errors.length ?? 0} 类，按这段时间的次数排序
+          {data && (data.allReleases ? (data.release ? "全部版本" : "全部版本（产品没有报当前版本）") : `当前版本 ${data.release} 里仍在发生的`)} · {cappedCount(n, ERROR_LIST_LIMIT)} 类，按这段时间的次数排序{n >= ERROR_LIST_LIMIT ? `，只列出前 ${ERROR_LIST_LIMIT} 类` : ""}
         </span>
       </h2>
-      <div className="row row-top">
-        <div className="seg">
-          <button className={!all ? "on" : ""} onClick={() => setAll(false)}>当前版本</button>
-          <button className={all ? "on" : ""} onClick={() => setAll(true)}>全部版本</button>
+      {(!data || data.release) && (
+        <div className="row row-top">
+          <div className="seg">
+            <button className={!shownAll ? "on" : ""} onClick={() => setAll(false)}>当前版本</button>
+            <button className={shownAll ? "on" : ""} onClick={() => setAll(true)}>全部版本</button>
+          </div>
         </div>
-      </div>
+      )}
       {err && <p className="error">{err}</p>}
       <table className="qtable">
         <thead><tr><th>级别</th><th>错误</th><th>代码位置</th><th className="num">这段时间</th><th className="num">累计</th><th className="num">最近发生</th><th>最近版本</th></tr></thead>
@@ -221,7 +242,7 @@ function ErrorDetailView({ siteId, id }: { siteId: number; id: string }) {
   const [err, setErr] = useState("");
   useEffect(() => {
     let live = true;
-    api.productErrorDetail(siteId, id).then((v) => live && setD(v)).catch((e) => live && setErr(errText(e)));
+    api.productErrorDetail(siteId, id).then((v) => { if (live) { setD(v); setErr(""); } }).catch((e) => live && setErr(errText(e)));
     return () => { live = false; };
   }, [siteId, id]);
   if (err) return <p className="error">{err}</p>;
@@ -259,12 +280,14 @@ function RequestsSection({ siteId, days, rev }: { siteId: number; days: number; 
   const [err, setErr] = useState("");
   useEffect(() => {
     let live = true;
-    api.productRequests(siteId, days, order).then((d) => live && setData(d)).catch((e) => live && setErr(errText(e)));
+    api.productRequests(siteId, days, order)
+      .then((d) => { if (live) { setData(d); setErr(""); } })
+      .catch((e) => { if (live) { setErr(errText(e)); setData(keepSamePeriod<ProductRequests>(days)); } });
     return () => { live = false; };
   }, [siteId, days, order, rev]);
   const t = data?.totals;
   return (
-    <section className="panel">
+    <section className={"panel" + staleClass(data, days)}>
       <h2>接口 <span className="mono">{t ? `${fmtCompact(t.total)} 次请求 · ${t.routes} 个路由 · 5xx ${t.total ? fmtPct(t.status5xx / t.total) : "—"}` : ""}</span></h2>
       <div className="row row-top">
         <div className="seg">
@@ -273,6 +296,7 @@ function RequestsSection({ siteId, days, rev }: { siteId: number; days: number; 
         </div>
       </div>
       {err && <p className="error">{err}</p>}
+      <div className="table-wrap">
       <table className="qtable">
         <thead>
           <tr><th>路由</th><th className="num">请求</th><th className="num">4xx</th><th className="num">5xx</th><th className="num">5xx 比例</th>
@@ -295,6 +319,7 @@ function RequestsSection({ siteId, days, rev }: { siteId: number; days: number; 
           {data && data.routes.length === 0 && <tr><td colSpan={9} className="src-note">这段时间没有请求数据。</td></tr>}
         </tbody>
       </table>
+      </div>
       <p className="src-note">产品只按天报耗时：平均和 p95 是每天的数值按请求数加权平均，「最慢一天 p95」和「最大」取这段时间里最大的一天。</p>
     </section>
   );
@@ -305,13 +330,16 @@ function AISection({ siteId, days, rev }: { siteId: number; days: number; rev?: 
   const [err, setErr] = useState("");
   useEffect(() => {
     let live = true;
-    api.productAI(siteId, days).then((d) => live && setData(d)).catch((e) => live && setErr(errText(e)));
+    api.productAI(siteId, days)
+      .then((d) => { if (live) { setData(d); setErr(""); } })
+      .catch((e) => { if (live) { setErr(errText(e)); setData(keepSamePeriod<ProductAI>(days)); } });
     return () => { live = false; };
   }, [siteId, days, rev]);
   return (
-    <section className="panel">
+    <section className={"panel" + staleClass(data, days)}>
       <h2>AI 调用 <span className="mono">按线路</span></h2>
       {err && <p className="error">{err}</p>}
+      <div className="table-wrap">
       <table className="qtable">
         <thead>
           <tr><th>类型</th><th>模型</th><th>线路</th><th>上游模型</th><th className="num">调用</th><th className="num">失败</th><th className="num">失败率</th>
@@ -336,6 +364,7 @@ function AISection({ siteId, days, rev }: { siteId: number; days: number; rev?: 
           {data && data.routes.length === 0 && <tr><td colSpan={11} className="src-note">这段时间没有 AI 调用。</td></tr>}
         </tbody>
       </table>
+      </div>
     </section>
   );
 }
