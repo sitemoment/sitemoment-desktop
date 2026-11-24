@@ -1,4 +1,4 @@
-import type { Overview, PortfolioRow, PortfolioSource, Site } from "./types";
+import type { Overview, PortfolioEnd, PortfolioRow, PortfolioSource, Site } from "./types";
 
 /** The 全部站点 table's sortable columns. */
 export type PortfolioKey =
@@ -32,24 +32,61 @@ export function sortRows(rows: PortfolioRow[], sort: PortfolioSort): PortfolioRo
   });
 }
 
-/** The totals row: each additive column summed over the sites that have
- * it (null when none does), plus the Search Console previous period so the
- * change of the totals can be shown. */
-export type PortfolioTotals = Record<AdditiveKey | "prevClicks" | "prevImpressions", number | null>;
-export function totals(rows: PortfolioRow[]): PortfolioTotals {
-  const out = {} as PortfolioTotals;
-  for (const k of [...additiveKeys, "prevClicks", "prevImpressions"] as const) {
-    let sum: number | null = null;
-    for (const r of rows) {
-      const v = r[k];
-      if (v !== null) sum = (sum ?? 0) + v;
-    }
-    out[k] = sum;
-  }
-  return out;
+const shortSource: Record<PortfolioSource["source"], string> = { gsc: "GSC", ga: "GA4", bing: "Bing", mxdp: "产品" };
+
+/** The source each number column comes from. */
+export const columnSource: Record<Exclude<PortfolioKey, "host" | "health">, PortfolioSource["source"]> = {
+  clicks: "gsc", impressions: "gsc", sessions: "ga", bingClicks: "bing", newUsers: "mxdp", activeUsers: "mxdp", errors: "mxdp", rate5xx: "mxdp",
+};
+type TotalKey = AdditiveKey | "prevClicks" | "prevImpressions";
+const totalSource: Record<TotalKey, PortfolioSource["source"]> = { ...columnSource, prevClicks: "gsc", prevImpressions: "gsc" };
+
+/** The row's source behind a column when that source is behind the other
+ * sites (its numbers end earlier), otherwise null. */
+export function behindSource(row: PortfolioRow, key: PortfolioKey): PortfolioSource | null {
+  if (key === "host" || key === "health") return null;
+  return row.sources.find((s) => s.source === columnSource[key] && s.behind) ?? null;
 }
 
-const shortSource: Record<PortfolioSource["source"], string> = { gsc: "GSC", ga: "GA4", bing: "Bing", mxdp: "产品" };
+/** The totals row: each additive column summed over the sites that have
+ * it (null when none does), plus the Search Console previous period so the
+ * change of the totals can be shown. A site whose source is behind is left
+ * out of that source's columns: its numbers cover other days. */
+export type PortfolioTotals = Record<TotalKey, number | null>;
+export function totals(rows: PortfolioRow[]): PortfolioTotals {
+  return sum(rows).totals;
+}
+
+/** How many sites totals() left out of at least one column. */
+export function skippedSites(rows: PortfolioRow[]): number {
+  return sum(rows).skipped;
+}
+
+function sum(rows: PortfolioRow[]): { totals: PortfolioTotals; skipped: number } {
+  const out = {} as PortfolioTotals;
+  const skipped = new Set<number>();
+  for (const k of [...additiveKeys, "prevClicks", "prevImpressions"] as const) {
+    let total: number | null = null;
+    for (const r of rows) {
+      const v = r[k];
+      if (v === null) continue;
+      if (r.sources.some((s) => s.source === totalSource[k] && s.behind)) skipped.add(r.siteId);
+      else total = (total ?? 0) + v;
+    }
+    out[k] = total;
+  }
+  return { totals: out, skipped: skipped.size };
+}
+
+/** The line saying where the numbers end: "数据截至：GSC 11-19 · GA4 11-21". */
+export function endsText(ends: PortfolioEnd[]): string {
+  return ends.length === 0 ? "" : "数据截至：" + ends.map((e) => `${shortSource[e.source]} ${e.day.slice(5)}`).join(" · ");
+}
+
+/** A behind number's tooltip. */
+export function behindText(s: PortfolioSource, key: PortfolioKey): string {
+  return `数据只到 ${s.newestDay.slice(5)}` + ((additiveKeys as readonly string[]).includes(key) ? "，未计入合计" : "");
+}
 
 /** A source in the table's data column: "GSC 11-08", "Bing 无数据", with the sync state when it is not done. */
 export function sourceText(s: PortfolioSource): string {

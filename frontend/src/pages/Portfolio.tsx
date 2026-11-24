@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, errText } from "../api";
 import { change, fmtInt, fmtPct } from "../format";
-import { nextSort, sortRows, sourceClass, sourceText, totals, type PortfolioKey, type PortfolioSort } from "../portfolio";
+import {
+  behindSource, behindText, endsText, nextSort, skippedSites, sortRows, sourceClass, sourceText, totals, type PortfolioKey, type PortfolioSort,
+} from "../portfolio";
 import type { Portfolio, PortfolioRow } from "../types";
 
 type Col = { key: PortfolioKey; label: string; src?: string; title?: string };
@@ -52,6 +54,7 @@ export function PortfolioPage({ rev, onOpen }: { rev: number; onOpen: (siteId: n
 
   const rows = useMemo(() => sortRows(pf?.rows ?? [], sort), [pf, sort]);
   const sum = useMemo(() => totals(pf?.rows ?? []), [pf]);
+  const skipped = useMemo(() => skippedSites(pf?.rows ?? []), [pf]);
 
   return (
     <>
@@ -85,7 +88,14 @@ export function PortfolioPage({ rev, onOpen }: { rev: number; onOpen: (siteId: n
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.siteId} className="click" onClick={() => onOpen(r.siteId)} title={`打开 ${r.host} 的概览`}>
-                    {cols.map((c) => <td key={c.key} className={c.key === "host" ? "" : "num"}><Cell row={r} k={c.key} /></td>)}
+                    {cols.map((c) => {
+                      const behind = behindSource(r, c.key);
+                      return (
+                        <td key={c.key} className={(c.key === "host" ? "" : "num") + (behind ? " behind" : "")} title={behind ? behindText(behind, c.key) : undefined}>
+                          <Cell row={r} k={c.key} />
+                        </td>
+                      );
+                    })}
                     <td><div className="p-sources">
                       {r.sources.length === 0 ? <span className="st-warn">未绑定数据源</span> : r.sources.map((s) => (
                         <span key={s.source} className={"mono " + sourceClass(s)} title={s.error || `${s.label}${s.state ? " · " + s.state : ""}${s.newestDay ? " · 数据到 " + s.newestDay : ""}`}>
@@ -98,7 +108,7 @@ export function PortfolioPage({ rev, onOpen }: { rev: number; onOpen: (siteId: n
               </tbody>
               <tfoot>
                 <tr className="total">
-                  <td>合计</td>
+                  <td>{skipped > 0 ? `合计（不含 ${skipped} 个数据落后的站点）` : "合计"}</td>
                   <td className="num">{num(sum.clicks)}<Change cur={sum.clicks} prev={sum.prevClicks} /></td>
                   <td className="num">{num(sum.impressions)}<Change cur={sum.impressions} prev={sum.prevImpressions} /></td>
                   <td className="num">{num(sum.sessions)}</td>
@@ -113,8 +123,10 @@ export function PortfolioPage({ rev, onOpen }: { rev: number; onOpen: (siteId: n
               </tfoot>
             </table>
             </div>
+            {pf.ends.length > 0 && <p className="src-note">{endsText(pf.ends)}</p>}
             <p className="src-note">
-              每个数据源按它自己最新同步到的一天往前算 {days} 天，变化和上一个同样长度的时段比较；「—」表示没有绑定或还没有数据。
+              每个数据源所有站点都截止到同一天往前算 {days} 天，变化和上一个同样长度的时段比较；「—」表示没有绑定或还没有数据。
+              某个站点的数据比其他站点落后超过 3 天时，这一项按它自己最新的一天算，显示为灰色，不计入合计。
               合计只加可以相加的数（点击、展示、会话、新增用户、错误），健康分、活跃用户和 5xx 比例不合计。数据都在本机。
             </p>
           </section>

@@ -28,9 +28,13 @@ export interface Overview {
   current: Totals; previous: Totals; daily: DayPoint[]; prevDaily: DayPoint[]; queries: QueryStat[]; tiles: Tile[];
 }
 /** One bound source of a site on the 全部站点 page. */
+/** behind: this site's newestDay is more than 3 days before the latest site's,
+ * so its numbers of the source end at newestDay and are left out of the totals. */
 export interface PortfolioSource {
-  source: SourceProgress["source"]; label: string; state: SliceProgress["state"] | ""; error?: string; newestDay: string;
+  source: SourceProgress["source"]; label: string; state: SliceProgress["state"] | ""; error?: string; newestDay: string; behind: boolean;
 }
+/** The day every site's numbers of a source end at (except behind sites). */
+export interface PortfolioEnd { source: SourceProgress["source"]; label: string; day: string }
 /** One site on the 全部站点 page; null: the source is not bound or has no data. */
 export interface PortfolioRow {
   siteId: number; host: string;
@@ -39,7 +43,7 @@ export interface PortfolioRow {
   newUsers: number | null; activeUsers: number | null; errors: number | null; rate5xx: number | null;
   sources: PortfolioSource[];
 }
-export interface Portfolio { days: number; rows: PortfolioRow[] }
+export interface Portfolio { days: number; ends: PortfolioEnd[]; rows: PortfolioRow[] }
 export interface SyncStatus { siteId: number; state: "running" | "done" | "failed" | "stopped"; error?: string; requests: number; at: number }
 export interface SyncProgress { siteId: number; slice: string; day: string; done: number; total: number }
 

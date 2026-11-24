@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextSort, overviewKpis, sortRows, sourceClass, sourceText, totals } from "./portfolio";
+import { behindSource, behindText, endsText, nextSort, overviewKpis, skippedSites, sortRows, sourceClass, sourceText, totals } from "./portfolio";
 import type { Overview, PortfolioRow, Site, Tile } from "./types";
 
 const row = (host: string, r: Partial<PortfolioRow>): PortfolioRow => ({
@@ -52,12 +52,47 @@ describe("portfolio totals", () => {
   });
 });
 
+describe("portfolio totals with a site behind", () => {
+  const src = (source: "gsc" | "ga" | "bing" | "mxdp", newestDay: string, behind = false) => ({ source, label: source, state: "已完成" as const, newestDay, behind });
+  const a = row("a.com", { siteId: 101, clicks: 10, prevClicks: 5, impressions: 100, prevImpressions: 50, sessions: 20, newUsers: 3, errors: 1,
+    sources: [src("gsc", "2026-11-19"), src("ga", "2026-11-21"), src("mxdp", "2026-11-22")] });
+  const b = row("b.com", { siteId: 102, clicks: 4, prevClicks: 2, impressions: 40, prevImpressions: 20, sessions: 6, newUsers: 2, errors: 5,
+    sources: [src("gsc", "2026-11-02", true), src("ga", "2026-11-20"), src("mxdp", "2026-11-01", true)] });
+  const c = row("c.com", { siteId: 103, sessions: 1, sources: [src("ga", "2026-11-10", true)] });
+  it("leaves a behind site out of that source's columns only", () => {
+    expect(totals([a, b])).toEqual({ clicks: 10, impressions: 100, sessions: 26, bingClicks: null, newUsers: 3, errors: 1, prevClicks: 5, prevImpressions: 50 });
+    expect(totals([a, b, c]).sessions).toBe(26);
+    expect(totals([c]).sessions).toBeNull();
+  });
+  it("counts the sites left out", () => {
+    expect(skippedSites([a])).toBe(0);
+    expect(skippedSites([a, b])).toBe(1);
+    expect(skippedSites([a, b, c])).toBe(2);
+    // Behind but without a number: nothing was left out.
+    expect(skippedSites([row("d.com", { sources: [src("bing", "2026-10-01", true)] })])).toBe(0);
+  });
+  it("finds the behind source of a column", () => {
+    expect(behindSource(b, "clicks")?.newestDay).toBe("2026-11-02");
+    expect(behindSource(b, "sessions")).toBeNull();
+    expect(behindSource(b, "rate5xx")?.source).toBe("mxdp");
+    expect(behindSource(b, "health")).toBeNull();
+    expect(behindSource(a, "clicks")).toBeNull();
+    expect(behindText(src("gsc", "2026-11-02", true), "clicks")).toBe("数据只到 11-02，未计入合计");
+    expect(behindText(src("mxdp", "2026-11-01", true), "rate5xx")).toBe("数据只到 11-01");
+  });
+  it("says where the numbers end", () => {
+    expect(endsText([{ source: "gsc", label: "Search Console", day: "2026-11-19" }, { source: "ga", label: "GA4", day: "2026-11-21" },
+      { source: "bing", label: "Bing", day: "2026-11-20" }, { source: "mxdp", label: "产品数据", day: "2026-11-22" }])).toBe("数据截至：GSC 11-19 · GA4 11-21 · Bing 11-20 · 产品 11-22");
+    expect(endsText([])).toBe("");
+  });
+});
+
 describe("portfolio sources", () => {
   it("shows the newest day and a state that is not done", () => {
-    expect(sourceText({ source: "gsc", label: "Search Console", state: "已完成", newestDay: "2026-11-08" })).toBe("GSC 11-08");
-    expect(sourceText({ source: "mxdp", label: "产品数据", state: "回填中", newestDay: "" })).toBe("产品 无数据 · 回填中");
-    expect(sourceClass({ source: "bing", label: "Bing", state: "失败", newestDay: "" })).toBe("st-bad");
-    expect(sourceClass({ source: "ga", label: "GA4", state: "", newestDay: "2026-11-07" })).toBe("");
+    expect(sourceText({ source: "gsc", label: "Search Console", state: "已完成", newestDay: "2026-11-08", behind: false })).toBe("GSC 11-08");
+    expect(sourceText({ source: "mxdp", label: "产品数据", state: "回填中", newestDay: "", behind: false })).toBe("产品 无数据 · 回填中");
+    expect(sourceClass({ source: "bing", label: "Bing", state: "失败", newestDay: "", behind: false })).toBe("st-bad");
+    expect(sourceClass({ source: "ga", label: "GA4", state: "", newestDay: "2026-11-07", behind: false })).toBe("");
   });
 });
 
