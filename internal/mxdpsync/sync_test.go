@@ -258,6 +258,35 @@ func TestTombstoneClearsProfileAndEvents(t *testing.T) {
 	}
 }
 
+func TestRevivedPersonGetsEventsBack(t *testing.T) {
+	e := setup(t, mxdp.ScopePeople)
+	fill(e.srv)
+	if _, err := e.s.SyncSite(ctx, e.site); err != nil {
+		t.Fatal(err)
+	}
+	e.srv.PutPeople(mxdp.Person{ID: "u1", UpdatedAt: base + 20, Deleted: true, Reason: "deleted"})
+	e.now = e.now.Add(time.Hour)
+	if _, err := e.s.SyncSite(ctx, e.site); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.counts(t); c.Events != 1 {
+		t.Fatalf("counts while u1 is a tombstone = %+v", c)
+	}
+	// u1 comes back: their events, older than the events cursor, are read again.
+	e.srv.PutPeople(mxdp.Person{ID: "u1", UpdatedAt: base + 30, CreatedAt: base - 3600, DisplayName: "Lin"})
+	e.now = e.now.Add(time.Hour)
+	e.srv.ResetHits()
+	if _, err := e.s.SyncSite(ctx, e.site); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.counts(t); c.People != 2 || c.Events != 3 {
+		t.Fatalf("counts after u1 came back = %+v", c)
+	}
+	if cur, _ := e.st.MXDPCursor(ctx, e.site.ID, "events"); cur == "" {
+		t.Fatal("no events cursor after the re-read")
+	}
+}
+
 func TestOnlyListedResources(t *testing.T) {
 	e := setup(t, mxdp.ScopeOps)
 	e.srv.Disable(mxdp.ResourceAI)

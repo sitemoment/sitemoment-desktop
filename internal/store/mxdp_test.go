@@ -117,6 +117,32 @@ func TestMXDPTombstoneClearsProfileAndEvents(t *testing.T) {
 	}
 }
 
+func TestMXDPRevivedPersonDropsTheEventsCursor(t *testing.T) {
+	st := open(t)
+	site := boundSite(t, st, "example.com")
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(st.PutMXDPPeople(ctx, site.ID, tb, []MXDPPerson{{ID: "u1", UpdatedAt: 1}, {ID: "u2", UpdatedAt: 1, Deleted: true}}, "p1", 1))
+	must(st.PutMXDPEvents(ctx, site.ID, tb, nil, "ev1", 1))
+	// A live update of a live person keeps it.
+	must(st.PutMXDPPeople(ctx, site.ID, tb, []MXDPPerson{{ID: "u1", UpdatedAt: 2}}, "p2", 2))
+	if c, _ := st.MXDPCursor(ctx, site.ID, "events"); c != "ev1" {
+		t.Fatalf("events cursor = %q", c)
+	}
+	// u2 comes back live.
+	must(st.PutMXDPPeople(ctx, site.ID, tb, []MXDPPerson{{ID: "u2", UpdatedAt: 3, DisplayName: "Ann"}}, "p3", 3))
+	if c, _ := st.MXDPCursor(ctx, site.ID, "events"); c != "" {
+		t.Fatalf("events cursor after a revival = %q", c)
+	}
+	if c, _ := st.MXDPCursor(ctx, site.ID, "people"); c != "p3" {
+		t.Fatalf("people cursor = %q", c)
+	}
+}
+
 func TestMXDPOpsOverwriteAndPrune(t *testing.T) {
 	st := open(t)
 	site := boundSite(t, st, "example.com")

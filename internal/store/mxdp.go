@@ -270,7 +270,10 @@ func b2i(b bool) int {
 }
 
 // PutMXDPPeople overwrites people by id and saves the cursor. A tombstone
-// clears the person's profile and deletes all their events.
+// clears the person's profile and deletes all their events. A live person
+// over a stored tombstone drops the events cursor, so the events left out
+// while the person was a tombstone are read again (people come before
+// events in a sync, and the event upserts make the re-read harmless).
 func (s *Store) PutMXDPPeople(ctx context.Context, siteID int64, base string, rows []MXDPPerson, cursor string, at int64) error {
 	return s.putPage(ctx, siteID, base, "people", cursor, at, func(tx *sql.Tx) error {
 		ins, err := tx.PrepareContext(ctx, "INSERT INTO mxdp_people (site_id, id, updated_at, created_at, day, display_name, locale, deleted, reason, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "+
@@ -280,6 +283,7 @@ func (s *Store) PutMXDPPeople(ctx context.Context, siteID int64, base string, ro
 			return err
 		}
 		defer ins.Close()
+		revived := false
 		for _, p := range rows {
 			if p.Deleted {
 				// Only the tombstone itself is kept: no profile, no events.
@@ -287,8 +291,19 @@ func (s *Store) PutMXDPPeople(ctx context.Context, siteID int64, base string, ro
 				if _, err := tx.ExecContext(ctx, "DELETE FROM mxdp_events WHERE site_id = ? AND person_id = ?", siteID, p.ID); err != nil {
 					return err
 				}
+			} else if !revived {
+				var n int
+				if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM mxdp_people WHERE site_id = ? AND id = ? AND deleted = 1", siteID, p.ID).Scan(&n); err != nil {
+					return err
+				}
+				revived = n > 0
 			}
 			if _, err := ins.ExecContext(ctx, siteID, p.ID, p.UpdatedAt, p.CreatedAt, p.Day, p.DisplayName, p.Locale, b2i(p.Deleted), p.Reason, p.Data); err != nil {
+				return err
+			}
+		}
+		if revived {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM mxdp_cursors WHERE site_id = ? AND resource = 'events'", siteID); err != nil {
 				return err
 			}
 		}
