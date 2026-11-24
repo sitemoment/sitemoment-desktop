@@ -215,3 +215,28 @@ func TestMXDPEventBodies(t *testing.T) {
 		t.Fatalf("no ids = %v, %v", got, err)
 	}
 }
+
+func TestMXDPFirstDays(t *testing.T) {
+	st := open(t)
+	site := boundSite(t, st, "example.com")
+	other := boundSite(t, st, "other.com")
+	if f, err := st.MXDPFirstDays(ctx, site.ID); err != nil || f != (MXDPFirstDays{}) {
+		t.Fatalf("empty = %+v, %v", f, err)
+	}
+	if err := st.PutMXDPRequests(ctx, site.ID, tb, []MXDPRequest{{ID: "b", Day: "2026-11-02"}, {ID: "a", Day: "2026-10-20"}}, "", 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PutMXDPAI(ctx, site.ID, tb, []MXDPAI{{ID: "a", Day: "2026-11-01"}}, "", 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.PutMXDPErrors(ctx, other.ID, tb, []MXDPError{{ID: "x", Days: []MXDPErrorDay{{Day: "2026-01-01", Total: 1}}}}, "", 1); err != nil {
+		t.Fatal(err)
+	}
+	f, err := st.MXDPFirstDays(ctx, site.ID)
+	if err != nil || f != (MXDPFirstDays{Requests: "2026-10-20", AI: "2026-11-01"}) {
+		t.Fatalf("first days = %+v, %v", f, err)
+	}
+	if !MXDPCovers(f.Requests, "2026-10-20") || MXDPCovers(f.Requests, "2026-10-19") || MXDPCovers(f.ErrorDays, "2026-10-20") {
+		t.Fatal("MXDPCovers")
+	}
+}

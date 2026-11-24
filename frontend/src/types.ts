@@ -221,7 +221,7 @@ export interface RequestTotals { total: number; status4xx: number; status5xx: nu
 export interface RouteStat {
   route: string; total: number; status4xx: number; status5xx: number; rate5xx: number; avgMs: number; p95Ms: number; worstP95Ms: number; maxMs: number;
 }
-export interface ProductRequests { window: ProductWindow; orderBy: "5xx" | "p95"; totals: RequestTotals; prevTotals: RequestTotals; routes: RouteStat[] }
+export interface ProductRequests { window: ProductWindow; orderBy: "5xx" | "p95"; totals: RequestTotals; prevTotals: RequestTotals | null; routes: RouteStat[] }
 export interface AIStat {
   kind: string; model: string; credential: string; upstreamModel: string; calls: number; failures: number; retried: number; failureRate: number;
   avgMs: number; p95Ms: number; maxMs: number; promptTokens: number; completionTokens: number; images: number;

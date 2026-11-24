@@ -403,6 +403,12 @@ func runProductOverview(ctx context.Context, env *Env, args map[string]any) (*Re
 	if err != nil {
 		return nil, err
 	}
+	// Request and AI days older than what is stored (pruned, or never
+	// served to a newly bound product) are no data, not zeros.
+	first, err := env.Store.MXDPFirstDays(ctx, site.ID)
+	if err != nil {
+		return nil, err
+	}
 	type metric struct {
 		Key     string  `json:"key"`
 		Name    string  `json:"name"`
@@ -469,13 +475,19 @@ func runProductOverview(ctx context.Context, env *Env, args map[string]any) (*Re
 		if err != nil {
 			return nil, err
 		}
-		pr, err := env.Store.MXDPRequestTotals(ctx, site.ID, w.PrevFrom, w.PrevTo)
-		if err != nil {
-			return nil, err
+		if store.MXDPCovers(first.Requests, w.PrevFrom) {
+			pr, err := env.Store.MXDPRequestTotals(ctx, site.ID, w.PrevFrom, w.PrevTo)
+			if err != nil {
+				return nil, err
+			}
+			add("requests", "请求数", float64(c.Total), float64(pr.Total), "")
+			add("status5xx", "5xx 次数", float64(c.Status5xx), float64(pr.Status5xx), "")
+			add("rate5xx", "5xx 比例", ratio(c.Status5xx, c.Total), ratio(pr.Status5xx, pr.Total), "ratio")
+		} else {
+			addCurrent("requests", "请求数", float64(c.Total), "")
+			addCurrent("status5xx", "5xx 次数", float64(c.Status5xx), "")
+			addCurrent("rate5xx", "5xx 比例", ratio(c.Status5xx, c.Total), "ratio")
 		}
-		add("requests", "请求数", float64(c.Total), float64(pr.Total), "")
-		add("status5xx", "5xx 次数", float64(c.Status5xx), float64(pr.Status5xx), "")
-		add("rate5xx", "5xx 比例", ratio(c.Status5xx, c.Total), ratio(pr.Status5xx, pr.Total), "ratio")
 	}
 	if counts.AI > 0 {
 		sum := func(from, to string) (calls, fails, retried int64, err error) {
@@ -489,14 +501,21 @@ func runProductOverview(ctx context.Context, env *Env, args map[string]any) (*Re
 		if err != nil {
 			return nil, err
 		}
-		pc, pf, prr, err := sum(w.PrevFrom, w.PrevTo)
-		if err != nil {
-			return nil, err
+		if store.MXDPCovers(first.AI, w.PrevFrom) {
+			pc, pf, prr, err := sum(w.PrevFrom, w.PrevTo)
+			if err != nil {
+				return nil, err
+			}
+			add("aiCalls", "AI 调用", float64(cc), float64(pc), "")
+			add("aiFailures", "AI 失败", float64(cf), float64(pf), "")
+			add("aiRetried", "AI 重试", float64(cr), float64(prr), "")
+			add("aiFailureRate", "AI 失败率", ratio(cf, cc), ratio(pf, pc), "ratio")
+		} else {
+			addCurrent("aiCalls", "AI 调用", float64(cc), "")
+			addCurrent("aiFailures", "AI 失败", float64(cf), "")
+			addCurrent("aiRetried", "AI 重试", float64(cr), "")
+			addCurrent("aiFailureRate", "AI 失败率", ratio(cf, cc), "ratio")
 		}
-		add("aiCalls", "AI 调用", float64(cc), float64(pc), "")
-		add("aiFailures", "AI 失败", float64(cf), float64(pf), "")
-		add("aiRetried", "AI 重试", float64(cr), float64(prr), "")
-		add("aiFailureRate", "AI 失败率", ratio(cf, cc), ratio(pf, pc), "ratio")
 	}
 
 	type eventType struct {
@@ -555,7 +574,8 @@ func runProductOverview(ctx context.Context, env *Env, args map[string]any) (*Re
 		"latestDay": w.Latest, "from": w.From, "to": w.To, "prevFrom": w.PrevFrom, "prevTo": w.PrevTo,
 		"metrics": metrics, "eventTypes": events,
 		"note": "日期是产品时区的日期；用户只给汇总数字。没有出现的指标是产品没有提供（token 没有对应权限或产品不报）。" +
-			"没有 previous 的指标不和上一周期比：当前版本的错误次数和种类只算本期（每天的次数不分版本，上一周期大多是旧版本的错误）。",
+			"没有 previous 的指标不和上一周期比：当前版本的错误次数和种类只算本期（每天的次数不分版本，上一周期大多是旧版本的错误）；" +
+			"请求和 AI 在本机没有覆盖整个上一周期的数据时（超过 400 天已清理，或刚绑定的产品没有那么早的数据）也没有 previous，这不是 0。",
 	}
 	return &Result{Text: jsonText(res), Card: card}, nil
 }
@@ -829,6 +849,9 @@ func productErrorDetail(ctx context.Context, env *Env, site store.Site, p store.
 	return &Result{Text: text, Card: card}, nil
 }
 
+// noPrevNote explains a null prevTotals to the model.
+const noPrevNote = "prevTotals 为 null、各行没有 prev* 时，是本机的数据没有覆盖整个上一周期（超过 400 天已清理，或刚绑定的产品没有那么早的数据），不是 0，不要和上期比"
+
 func runProductRequests(ctx context.Context, env *Env, args map[string]any) (*Result, error) {
 	site, err := productSite(ctx, env, args)
 	if err != nil {
@@ -850,21 +873,31 @@ func runProductRequests(ctx context.Context, env *Env, args map[string]any) (*Re
 	if err != nil {
 		return nil, err
 	}
-	prev, err := env.Store.MXDPRequestTotals(ctx, site.ID, w.PrevFrom, w.PrevTo)
-	if err != nil {
-		return nil, err
-	}
 	routes, err := env.Store.MXDPRoutes(ctx, site.ID, w.From, w.To, orderBy, argInt(args, "limit", 20, 1, 100))
 	if err != nil {
 		return nil, err
 	}
-	old, err := env.Store.MXDPRoutes(ctx, site.ID, w.PrevFrom, w.PrevTo, store.RouteBy5xx, 500)
+	first, err := env.Store.MXDPFirstDays(ctx, site.ID)
 	if err != nil {
 		return nil, err
 	}
+	// The period before is only compared when the stored requests reach
+	// back to its start (older days are pruned, a new product has none).
+	var prevTotals any
 	pm := map[string]store.MXDPRouteStat{}
-	for _, r := range old {
-		pm[r.Route] = r
+	if store.MXDPCovers(first.Requests, w.PrevFrom) {
+		prev, err := env.Store.MXDPRequestTotals(ctx, site.ID, w.PrevFrom, w.PrevTo)
+		if err != nil {
+			return nil, err
+		}
+		prevTotals = map[string]any{"total": prev.Total, "status4xx": prev.Status4xx, "status5xx": prev.Status5xx, "rate5xx": ratio(prev.Status5xx, prev.Total), "routes": prev.Routes}
+		old, err := env.Store.MXDPRoutes(ctx, site.ID, w.PrevFrom, w.PrevTo, store.RouteBy5xx, 500)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range old {
+			pm[r.Route] = r
+		}
 	}
 	type row struct {
 		Route      string  `json:"route"`
@@ -899,8 +932,8 @@ func runProductRequests(ctx context.Context, env *Env, args map[string]any) (*Re
 	card.Note = productNote(p, w) + " · 按 " + orderBy + " 排序"
 	res := map[string]any{"source": "产品数据（MXDP，本机同步）", "from": w.From, "to": w.To, "prevFrom": w.PrevFrom, "prevTo": w.PrevTo, "orderBy": orderBy,
 		"totals":     map[string]any{"total": cur.Total, "status4xx": cur.Status4xx, "status5xx": cur.Status5xx, "rate5xx": ratio(cur.Status5xx, cur.Total), "routes": cur.Routes},
-		"prevTotals": map[string]any{"total": prev.Total, "status4xx": prev.Status4xx, "status5xx": prev.Status5xx, "rate5xx": ratio(prev.Status5xx, prev.Total), "routes": prev.Routes},
-		"rows":       rows, "note": "p95Ms 是每天 p95 按请求数加权的平均，worstP95Ms 是最高的一天"}
+		"prevTotals": prevTotals,
+		"rows":       rows, "note": "p95Ms 是每天 p95 按请求数加权的平均，worstP95Ms 是最高的一天；" + noPrevNote}
 	return &Result{Text: fitRows(res, &rows), Card: card}, nil
 }
 
@@ -921,9 +954,16 @@ func runProductAI(ctx context.Context, env *Env, args map[string]any) (*Result, 
 	if err != nil {
 		return nil, err
 	}
-	old, err := env.Store.MXDPAIRoutes(ctx, site.ID, w.PrevFrom, w.PrevTo)
+	first, err := env.Store.MXDPFirstDays(ctx, site.ID)
 	if err != nil {
 		return nil, err
+	}
+	var old []store.MXDPAIStat
+	hasPrev := store.MXDPCovers(first.AI, w.PrevFrom)
+	if hasPrev {
+		if old, err = env.Store.MXDPAIRoutes(ctx, site.ID, w.PrevFrom, w.PrevTo); err != nil {
+			return nil, err
+		}
 	}
 	key := func(r store.MXDPAIStat) string {
 		return r.Kind + "\x00" + r.Model + "\x00" + r.Credential + "\x00" + r.UpstreamModel
@@ -960,9 +1000,13 @@ func runProductAI(ctx context.Context, env *Env, args map[string]any) (*Result, 
 		}
 	}
 	card.Note = productNote(p, w)
+	var prevTotals any
+	if hasPrev {
+		prevTotals = map[string]any{"calls": prevCalls, "failures": prevFails, "failureRate": ratio(prevFails, prevCalls)}
+	}
 	res := map[string]any{"source": "产品数据（MXDP，本机同步）", "from": w.From, "to": w.To, "prevFrom": w.PrevFrom, "prevTo": w.PrevTo,
 		"totals":     map[string]any{"calls": calls, "failures": fails, "retried": retried, "failureRate": ratio(fails, calls)},
-		"prevTotals": map[string]any{"calls": prevCalls, "failures": prevFails, "failureRate": ratio(prevFails, prevCalls)},
-		"rows":       rows, "note": "credential 为空的线路是所有凭据都失败的调用；耗时按调用数加权"}
+		"prevTotals": prevTotals,
+		"rows":       rows, "note": "credential 为空的线路是所有凭据都失败的调用；耗时按调用数加权；" + noPrevNote}
 	return &Result{Text: fitRows(res, &rows), Card: card}, nil
 }

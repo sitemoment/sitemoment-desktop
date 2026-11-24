@@ -52,7 +52,7 @@ func seededProduct(t *testing.T) (*ProductService, *mxdptest.Server, store.Site)
 	srv.PutRequests(
 		mxdp.Request{ID: "20261108 GET /a", UpdatedAt: 1, Day: 20261108, Route: "GET /a", Count: 1000, Status5xx: 10, Latency: mxdp.Latency{P95Ms: 100}},
 		mxdp.Request{ID: "20261108 POST /b", UpdatedAt: 1, Day: 20261108, Route: "POST /b", Count: 10, Status5xx: 0, Latency: mxdp.Latency{P95Ms: 5000}},
-		mxdp.Request{ID: "20261031 GET /a", UpdatedAt: 1, Day: 20261031, Route: "GET /a", Count: 500, Status5xx: 0},
+		mxdp.Request{ID: "20261026 GET /a", UpdatedAt: 1, Day: 20261026, Route: "GET /a", Count: 500, Status5xx: 0},
 	)
 	srv.PutAI(mxdp.AI{ID: "20261108 llm default gpt-main m", UpdatedAt: 1, Day: 20261108, Kind: "llm", Model: "default", Credential: "gpt-main", UpstreamModel: "m", Calls: 40, Failures: 2})
 
@@ -197,9 +197,30 @@ func TestProductErrorsRequestsAI(t *testing.T) {
 	if err != nil || r.OrderBy != "p95" || len(r.Routes) != 2 || r.Routes[0].Route != "POST /b" || r.Totals.Total != 1010 || r.PrevTotals.Total != 500 {
 		t.Fatalf("requests by p95 = %+v, %v", r, err)
 	}
+	// 28 days back the stored requests (from 2026-10-26) do not reach the
+	// period before (from 2026-09-14): no previous totals, not zeros.
 	r, err = p.Requests(ctx, site.ID, 28, "")
-	if err != nil || r.OrderBy != "5xx" || r.Routes[0].Route != "GET /a" || r.Totals.Total != 1510 {
+	if err != nil || r.OrderBy != "5xx" || r.Routes[0].Route != "GET /a" || r.Totals.Total != 1510 || r.PrevTotals != nil {
 		t.Fatalf("requests by 5xx = %+v, %v", r, err)
+	}
+	if raw, _ := json.Marshal(r); !strings.Contains(string(raw), `"prevTotals":null`) {
+		t.Fatalf("requests JSON = %s", raw)
+	}
+	s28, err := p.Summary(ctx, site.ID, 28)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, tl := range s28.Tiles {
+		if tl.Metric == "rate5xx" {
+			found = true
+			if !tl.NoPrevious || tl.Previous != 0 {
+				t.Fatalf("5xx tile over 28 days = %+v", tl)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no 5xx tile over 28 days: %+v", s28.Tiles)
 	}
 	ai, err := p.AI(ctx, site.ID, 7)
 	if err != nil || len(ai.Routes) != 1 || ai.Routes[0].Credential != "gpt-main" || ai.Routes[0].FailureRate != 0.05 {

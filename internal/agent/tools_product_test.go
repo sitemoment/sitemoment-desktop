@@ -84,11 +84,11 @@ func productEnv(t *testing.T) *Env {
 	ok(t, st.PutMXDPRequests(ctx, id, site.MXDPBase, []store.MXDPRequest{
 		{ID: "1", Day: "2026-11-08", Route: "GET /a", Total: 1000, Status5xx: 10, P95Ms: 100},
 		{ID: "2", Day: "2026-11-08", Route: "POST /b", Total: 10, P95Ms: 5000},
-		{ID: "3", Day: "2026-10-31", Route: "GET /a", Total: 500, P95Ms: 50},
+		{ID: "3", Day: "2026-10-26", Route: "GET /a", Total: 500, P95Ms: 50}, // the first day of the 7-day comparison
 	}, "", 1))
 	ok(t, st.PutMXDPAI(ctx, id, site.MXDPBase, []store.MXDPAI{
 		{ID: "1", Day: "2026-11-08", Kind: "llm", Model: "default", Credential: "gpt-main", UpstreamModel: "m", Calls: 40, Failures: 2, Retried: 3, P95Ms: 900},
-		{ID: "2", Day: "2026-10-30", Kind: "llm", Model: "default", Credential: "gpt-main", UpstreamModel: "m", Calls: 20},
+		{ID: "2", Day: "2026-10-26", Kind: "llm", Model: "default", Credential: "gpt-main", UpstreamModel: "m", Calls: 20},
 		{ID: "3", Day: "2026-11-08", Kind: "llm", Model: "default", Calls: 5, Failures: 5},
 	}, "", 1))
 	return env
@@ -335,6 +335,57 @@ func TestProductRequestsAndAI(t *testing.T) {
 	}
 	if res.Card.Rows[1][2] != "（全部失败）" {
 		t.Fatalf("ai card = %+v", res.Card.Rows)
+	}
+}
+
+// Before the oldest stored request / AI day there is no data, not zeros:
+// no previous values at all.
+func TestProductPreviousBeforeStoredData(t *testing.T) {
+	env := productEnv(t)
+	for name, run := range map[string]func(context.Context, *Env, map[string]any) (*Result, error){"requests": runProductRequests, "ai": runProductAI} {
+		res, err := run(ctx, env, map[string]any{"days": 28.0})
+		ok(t, err)
+		var out struct {
+			PrevTotals any
+			Rows       []map[string]any
+		}
+		ok(t, json.Unmarshal([]byte(res.Text), &out))
+		if out.PrevTotals != nil || len(out.Rows) == 0 || !strings.Contains(res.Text, "不是 0") {
+			t.Errorf("%s over 28 days = %s", name, res.Text)
+		}
+		for _, r := range out.Rows {
+			for k := range r {
+				if strings.HasPrefix(k, "prev") {
+					t.Errorf("%s row has %s: %s", name, k, res.Text)
+				}
+			}
+		}
+	}
+	res, err := runProductOverview(ctx, env, map[string]any{"days": 28.0})
+	ok(t, err)
+	var out struct {
+		Metrics []struct {
+			Key      string
+			Previous *float64
+		}
+	}
+	ok(t, json.Unmarshal([]byte(res.Text), &out))
+	seen := 0
+	for _, m := range out.Metrics {
+		switch m.Key {
+		case "requests", "status5xx", "rate5xx", "aiCalls", "aiFailures", "aiRetried", "aiFailureRate":
+			seen++
+			if m.Previous != nil {
+				t.Errorf("%s has a previous value %v", m.Key, *m.Previous)
+			}
+		case "newPeople":
+			if m.Previous == nil {
+				t.Error("new people lost their previous value")
+			}
+		}
+	}
+	if seen != 7 {
+		t.Fatalf("metrics = %s", res.Text)
 	}
 }
 

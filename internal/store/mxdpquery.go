@@ -258,6 +258,28 @@ func (s *Store) MXDPErrorDaily(ctx context.Context, siteID int64, release, from,
 		" GROUP BY d.day ORDER BY d.day", args...))
 }
 
+// MXDPFirstDays are the oldest stored days (YYYY-MM-DD, "" when none) of
+// the MXDP tables that are kept by day and pruned after mxdpsync.KeepDays.
+// A newly bound product has nothing older than what the product still
+// serves, so periods before these days have no data, not zeros.
+type MXDPFirstDays struct {
+	ErrorDays, Requests, AI string
+}
+
+// MXDPCovers reports whether a resource whose oldest stored day is first has
+// data back to from: a period starting at from can be compared.
+func MXDPCovers(first, from string) bool { return first != "" && first <= from }
+
+// MXDPFirstDays reads the oldest stored day of error days, requests and AI.
+func (s *Store) MXDPFirstDays(ctx context.Context, siteID int64) (MXDPFirstDays, error) {
+	var f MXDPFirstDays
+	err := s.db.QueryRowContext(ctx, "SELECT "+
+		"COALESCE((SELECT MIN(day) FROM mxdp_error_days WHERE site_id = ?1), ''), "+
+		"COALESCE((SELECT MIN(day) FROM mxdp_requests WHERE site_id = ?1), ''), "+
+		"COALESCE((SELECT MIN(day) FROM mxdp_ai WHERE site_id = ?1), '')", siteID).Scan(&f.ErrorDays, &f.Requests, &f.AI)
+	return f, err
+}
+
 // MXDPRequestTotals are request counts summed over a period.
 type MXDPRequestTotals struct {
 	Total     int64 `json:"total"`

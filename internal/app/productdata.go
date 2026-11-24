@@ -188,7 +188,12 @@ func mxdpTiles(ctx context.Context, st *store.Store, site store.Site, days int, 
 				return nil, err
 			}
 			t.Current = float64(cur.Status5xx) / float64(cur.Total)
-			if prev.Total > 0 {
+			first, err := st.MXDPFirstDays(ctx, site.ID)
+			if err != nil {
+				return nil, err
+			}
+			// Older request days are pruned or were never served: no comparison.
+			if prev.Total > 0 && store.MXDPCovers(first.Requests, w.PrevFrom) {
 				t.Previous = float64(prev.Status5xx) / float64(prev.Total)
 			} else {
 				t.NoPrevious = true
@@ -448,11 +453,13 @@ func (p *ProductService) ErrorDetail(ctx context.Context, siteID int64, id strin
 
 // ProductRequests is the request section of the product page.
 type ProductRequests struct {
-	Window     ProductWindow           `json:"window"`
-	OrderBy    string                  `json:"orderBy"` // "5xx" | "p95"
-	Totals     store.MXDPRequestTotals `json:"totals"`
-	PrevTotals store.MXDPRequestTotals `json:"prevTotals"`
-	Routes     []store.MXDPRouteStat   `json:"routes"`
+	Window  ProductWindow           `json:"window"`
+	OrderBy string                  `json:"orderBy"` // "5xx" | "p95"
+	Totals  store.MXDPRequestTotals `json:"totals"`
+	// PrevTotals is null when the stored requests do not reach back to the
+	// start of the period before (pruned, or a newly bound product).
+	PrevTotals *store.MXDPRequestTotals `json:"prevTotals"`
+	Routes     []store.MXDPRouteStat    `json:"routes"`
 }
 
 // Requests ranks the routes over the window by orderBy ("5xx", the
@@ -470,8 +477,16 @@ func (p *ProductService) Requests(ctx context.Context, siteID int64, days int, o
 	if out.Totals, err = p.Store.MXDPRequestTotals(ctx, siteID, w.From, w.To); err != nil {
 		return out, err
 	}
-	if out.PrevTotals, err = p.Store.MXDPRequestTotals(ctx, siteID, w.PrevFrom, w.PrevTo); err != nil {
+	first, err := p.Store.MXDPFirstDays(ctx, siteID)
+	if err != nil {
 		return out, err
+	}
+	if store.MXDPCovers(first.Requests, w.PrevFrom) {
+		prev, err := p.Store.MXDPRequestTotals(ctx, siteID, w.PrevFrom, w.PrevTo)
+		if err != nil {
+			return out, err
+		}
+		out.PrevTotals = &prev
 	}
 	out.Routes, err = p.Store.MXDPRoutes(ctx, siteID, w.From, w.To, orderBy, 50)
 	return out, err
