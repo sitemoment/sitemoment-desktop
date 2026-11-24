@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -260,8 +261,9 @@ func TestProductErrors(t *testing.T) {
 	}
 	ok(t, json.Unmarshal([]byte(res.Text), &d))
 	if len(fp.calls) != 1 || d.Repository != "github.com/acme/snap" || d.SourceRoot != "server" || d.Error.Location != "internal/api/usage.go:203" ||
-		len(d.Samples) != 1 || d.Samples[0].Status != 500 || !strings.Contains(d.Samples[0].Stack, "usage.go:203") || d.Samples[0].Path != "/api/usage?user=[邮箱已隐去]" {
-		t.Fatalf("detail = %s", res.Text)
+		len(d.Samples) != 1 || d.Samples[0].Status != 500 || !strings.Contains(d.Samples[0].Stack, "usage.go:203") || d.Samples[0].Path != "" ||
+		strings.Contains(res.Text, "/api/usage?") || strings.Contains(res.Text, "user=") {
+		t.Fatalf("detail = %s (the route template stands in for the path)", res.Text)
 	}
 	if res.Card == nil || len(res.Card.Rows) != 1 || !strings.Contains(res.Card.Note, "internal/api/usage.go:203") {
 		t.Fatalf("detail card = %+v", res.Card)
@@ -438,6 +440,69 @@ func TestProductToolsOfferedOnlyWithMXDP(t *testing.T) {
 	}
 	if !n["gsc_query"] {
 		t.Error("local tools missing")
+	}
+}
+
+func TestScrubPhones(t *testing.T) {
+	for in, want := range map[string]string{
+		"call 13800138000 now":                      "call [号码已隐去] now",
+		"电话：+86 138 0013 8000。":                     "电话：[号码已隐去]。",
+		"tel +1-555-0199":                           "tel [号码已隐去]",
+		"GET /users/13800138000/orders":             "GET /users/[号码已隐去]/orders",
+		"phone=555-1234567&x=1":                     "phone=[号码已隐去]&x=1",
+		"(010) 6234-5678":                           "(010) [号码已隐去]",
+		"unix 1795184540":                           "unix [号码已隐去]",
+		"usage.go:203 status 500 id 4821":           "usage.go:203 status 500 id 4821",
+		"took 1234567ms, 2500000 bytes?":            "took 1234567ms, [号码已隐去] bytes?",
+		"2026-11-20 12:30:45 day 20261120":          "2026-11-20 12:30:45 day 20261120",
+		"order ord_12345678 hex a1234567 v1.2.3":    "order ord_12345678 hex a1234567 v1.2.3",
+		"ratio 0.12345678 total 1,234,567":          "ratio 0.12345678 total 1,234,567",
+		"uuid 550e8400-e29b-41d4-a716-446655440000": "uuid 550e8400-e29b-41d4-a716-446655440000",
+		"Error 1054 (42S22) at 2026-11-20":          "Error 1054 (42S22) at 2026-11-20",
+		"short 123456 ok":                           "short 123456 ok",
+	} {
+		if got := scrub(in, 200); got != want {
+			t.Errorf("scrub(%q) = %q, want %q", in, got, want)
+		}
+	}
+	// Stacks keep their numbers (columns of minified scripts, goroutine ids).
+	stack := "goroutine 12345678 [running]:\nmain.f(0xc000123456)\n\t/app/main.go:42 +0x1d4\nat t (https://x.example/app.js:1:1234567) a@b.example"
+	if got, want := scrubStack(stack, 4000), strings.Replace(stack, "a@b.example", "[邮箱已隐去]", 1); got != want {
+		t.Errorf("scrubStack = %q", got)
+	}
+}
+
+func TestMaskable(t *testing.T) {
+	for v, want := range map[string]bool{"王伟": true, "李": false, "Li": false, "Lin": true, "Zoë": true, "Jo": false, "Zö": true, "12": false} {
+		if got := maskable(v); got != want {
+			t.Errorf("maskable(%q) = %v", v, got)
+		}
+	}
+}
+
+func TestPersonDataInEventsAndSamples(t *testing.T) {
+	env := productEnv(t)
+	st, id := env.Store, env.Site.ID
+	ok(t, st.PutMXDPPeople(ctx, id, env.Site.MXDPBase, []store.MXDPPerson{{ID: "13800138000", UpdatedAt: 1, Day: "2026-11-08", DisplayName: "王伟"}}, "", 1))
+	ok(t, st.PutMXDPEvents(ctx, id, env.Site.MXDPBase, []store.MXDPEvent{{ID: "fx", PersonID: "13800138000", Type: "feedback",
+		OccurredAt: unixAt("2026-11-09", 1), Day: "2026-11-09", Title: "王伟说导出慢，回电 139-1234-5678"}}, "", 1))
+	res, err := runProductEvents(ctx, env, map[string]any{"view": "recent", "limit": 1.0})
+	ok(t, err)
+	for _, leak := range []string{"王伟", "13800138000", "139-1234-5678"} {
+		if strings.Contains(res.Text, leak) || strings.Contains(fmt.Sprint(res.Card.Rows), leak) {
+			t.Errorf("recent events carry %q: %s / %v", leak, res.Text, res.Card.Rows)
+		}
+	}
+	if !strings.Contains(res.Text, "[用户信息已隐去]说导出慢") {
+		t.Errorf("name not masked: %s", res.Text)
+	}
+
+	// A sample without a route template sends the path without its query, scrubbed.
+	if r, p := samplePath("", "", "/u/13800138000/reset?token=abc#x"); r != "" || p != "/u/[号码已隐去]/reset" {
+		t.Errorf("samplePath = %q, %q", r, p)
+	}
+	if r, p := samplePath("", "GET /u/{id}/reset", "/u/13800138000/reset?token=abc"); r != "GET /u/{id}/reset" || p != "" {
+		t.Errorf("samplePath with a group route = %q, %q", r, p)
 	}
 }
 
