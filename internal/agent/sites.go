@@ -260,7 +260,8 @@ func runSitesOverview(ctx context.Context, env *Env, args map[string]any) (*Resu
 	card.Note += "；— 表示没有绑定或没有数据"
 	res := map[string]any{"source": "全部站点（本机数据）", "days": tab.Days, "ends": ends,
 		"note": "每个数据源所有站点都截止到 ends 里的那一天往前算 days 天，prev* 是之前同样长度的时段；sources 里 behind=true 的站点这个数据源比别的站点落后超过 3 天，它这个来源的数字按它自己的 newestDay 往前算，和别的站点不是同一段日子，不要直接比较或相加。" +
-			"null = 没有绑定或还没有数据，不是 0。activeUsers 是去重人数，rate5xx 是 0–1 的比例，都不能跨站点相加。",
+			"null = 没有绑定或还没有数据，不是 0。activeUsers 是去重人数，rate5xx 是 0–1 的比例，都不能跨站点相加。" +
+			"errorsCurrentRelease 是这段时间里、当前版本仍在发生的错误的次数，没有上期数可比。",
 		"rows": rows}
 	return &Result{Text: fitRows(res, &rows), Card: card}, nil
 }

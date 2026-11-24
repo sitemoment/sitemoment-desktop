@@ -110,8 +110,9 @@ func TestProductOverview(t *testing.T) {
 		Product                               struct{ Name, CurrentRelease, Repository, SourceRoot string }
 		LatestDay, From, To, PrevFrom, PrevTo string
 		Metrics                               []struct {
-			Key               string
-			Current, Previous float64
+			Key      string
+			Current  float64
+			Previous *float64
 		}
 		EventTypes []struct {
 			Type, Description          string
@@ -123,19 +124,33 @@ func TestProductOverview(t *testing.T) {
 		out.LatestDay != "2026-11-08" || out.From != "2026-11-02" || out.PrevFrom != "2026-10-26" || out.PrevTo != "2026-11-01" {
 		t.Fatalf("overview head = %s", res.Text)
 	}
+	const none = -1.0 // no previous value
 	m := map[string][2]float64{}
 	for _, x := range out.Metrics {
-		m[x.Key] = [2]float64{x.Current, x.Previous}
+		prev := none
+		if x.Previous != nil {
+			prev = *x.Previous
+		}
+		m[x.Key] = [2]float64{x.Current, prev}
 	}
 	want := map[string][2]float64{
 		"newPeople": {2, 1}, "activePeople": {2, 1},
-		"errorsCurrentRelease": {27, 2}, "errorGroupsCurrentRelease": {2, 1}, // e_cur 7 + e_big 20 this week; e_cur 2 the week before
+		// e_cur 7 + e_big 20 this week; no comparison for the current release.
+		"errorsCurrentRelease": {27, none}, "errorGroupsCurrentRelease": {2, none},
 		"requests": {1010, 500}, "status5xx": {10, 0}, "rate5xx": {0.0099, 0},
 		"aiCalls": {45, 20}, "aiFailures": {7, 0}, "aiRetried": {3, 0}, "aiFailureRate": {0.1556, 0},
 	}
 	for k, v := range want {
 		if m[k] != v {
 			t.Errorf("%s = %v, want %v", k, m[k], v)
+		}
+	}
+	if !strings.Contains(res.Text, "本期内当前版本仍在发生的错误的次数") {
+		t.Errorf("errors metric name: %s", res.Text)
+	}
+	for _, row := range res.Card.Rows {
+		if row[0] == "本期内当前版本仍在发生的错误的次数" && row[2] != "—" {
+			t.Errorf("errors row = %v", row)
 		}
 	}
 	if len(out.EventTypes) != 3 || out.EventTypes[0].Type != store.ActiveDayType || out.EventTypes[0].Events != 3 || out.EventTypes[0].PrevEvents != 1 {

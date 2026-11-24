@@ -101,8 +101,9 @@ func TestProductSummaryAndTiles(t *testing.T) {
 	if tl := byLabel["活跃用户"]; tl.Current != 2 || tl.Previous != 1 {
 		t.Fatalf("active tile = %+v", tl)
 	}
-	// Current release r2: e_cur's 7 on 11-08 this week, 2 on 11-01 the week before; e_old (r1) is left out.
-	if tl := byLabel["错误（当前版本）"]; tl.Current != 7 || tl.Previous != 2 || !tl.LowerBetter || tl.Daily[6] != 7 {
+	// Current release r2: e_cur's 7 on 11-08 this week; e_old (r1) is left out. No
+	// comparison: per-day counts are not per release.
+	if tl := byLabel["错误（当前版本）"]; tl.Current != 7 || tl.Previous != 0 || !tl.NoPrevious || !tl.LowerBetter || tl.Daily[6] != 7 {
 		t.Fatalf("errors tile = %+v", tl)
 	}
 	if tl := byLabel["5xx 比例"]; tl.Unit != "pct" || tl.Current != 10.0/1010 || tl.Previous != 0 || tl.NoPrevious || !tl.LowerBetter {

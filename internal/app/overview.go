@@ -127,7 +127,9 @@ type Tile struct {
 	Unit string `json:"unit,omitempty"`
 	// LowerBetter marks metrics where a drop is good (errors, 5xx).
 	LowerBetter bool `json:"lowerBetter,omitempty"`
-	// NoPrevious means the period before has no data to compare with.
+	// NoPrevious means there is nothing to compare with (Previous is 0):
+	// the period before has no data, or the metric has no comparable
+	// earlier value (errors of the current release).
 	NoPrevious bool `json:"noPrevious,omitempty"`
 }
 

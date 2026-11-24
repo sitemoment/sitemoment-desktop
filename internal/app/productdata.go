@@ -103,7 +103,7 @@ func mxdpTiles(ctx context.Context, st *store.Store, site store.Site, days int, 
 	if w, err = atEnd(w, end); err != nil {
 		return nil, err
 	}
-	from, to, prevFrom, prevTo := w.bounds()
+	from, to, _, _ := w.bounds()
 	counts, err := st.MXDPCounts(ctx, site.ID)
 	if err != nil {
 		return nil, err
@@ -155,22 +155,18 @@ func mxdpTiles(ctx context.Context, st *store.Store, site store.Site, days int, 
 		return nil, err
 	}
 	if err == nil && prod.CurrentRelease != "" && slices.Contains(manifestResources(prod.Manifest), mxdp.ResourceErrors) && (counts.Errors > 0 || counts.Requests > 0) {
+		// Occurrences in the window of the groups still happening in the
+		// current release. The per-day counts are not per release, so the
+		// period before would mostly count older releases: no comparison.
 		t := tile("errors", "错误（当前版本）")
-		t.LowerBetter = true
+		t.LowerBetter, t.NoPrevious = true, true
 		cur, err := st.MXDPErrorDaily(ctx, site.ID, prod.CurrentRelease, w.From, w.To)
-		if err != nil {
-			return nil, err
-		}
-		prev, err := st.MXDPErrorDaily(ctx, site.ID, prod.CurrentRelease, w.PrevFrom, w.PrevTo)
 		if err != nil {
 			return nil, err
 		}
 		t.Daily = fillValues(from, to, cur)
 		for _, v := range t.Daily {
 			t.Current += v
-		}
-		for _, v := range fillValues(prevFrom, prevTo, prev) {
-			t.Previous += v
 		}
 		out = append(out, t)
 	}

@@ -234,8 +234,8 @@ func productTools() []*Tool {
 	return withSiteParam([]*Tool{
 		{
 			Name: "product_overview", Label: "产品概览", Kind: KindLocal,
-			Description: "免费，本机数据。站点绑定的产品自己报的数据（MXDP）总览：新增用户、活跃用户、当前版本的错误次数和种类、请求数和 5xx 比例、AI 调用和失败，" +
-				"都带上一个同样长度周期的数；还有产品名、当前版本、代码仓库和源码目录、数据最新到哪天、各类事件的次数。看产品数据先用它。",
+			Description: "免费，本机数据。站点绑定的产品自己报的数据（MXDP）总览：新增用户、活跃用户、本期内当前版本仍在发生的错误的次数和种类、请求数和 5xx 比例、AI 调用和失败，" +
+				"大多带上一个同样长度周期的数（当前版本的错误只有本期的数，不和上期比）；还有产品名、当前版本、代码仓库和源码目录、数据最新到哪天、各类事件的次数。看产品数据先用它。",
 			Params: schema(`{"type":"object","properties":{` + productDays + `}}`),
 			Run:    runProductOverview,
 		},
@@ -404,15 +404,19 @@ func runProductOverview(ctx context.Context, env *Env, args map[string]any) (*Re
 		return nil, err
 	}
 	type metric struct {
-		Key      string  `json:"key"`
-		Name     string  `json:"name"`
-		Current  float64 `json:"current"`
-		Previous float64 `json:"previous"`
-		Unit     string  `json:"unit,omitempty"`
+		Key     string  `json:"key"`
+		Name    string  `json:"name"`
+		Current float64 `json:"current"`
+		// Previous is omitted when there is nothing to compare with.
+		Previous *float64 `json:"previous,omitempty"`
+		Unit     string   `json:"unit,omitempty"`
 	}
 	metrics := []metric{}
 	add := func(key, name string, cur, prev float64, unit string) {
-		metrics = append(metrics, metric{key, name, cur, prev, unit})
+		metrics = append(metrics, metric{key, name, cur, &prev, unit})
+	}
+	addCurrent := func(key, name string, cur float64, unit string) {
+		metrics = append(metrics, metric{Key: key, Name: name, Current: cur, Unit: unit})
 	}
 	pair := func(get func(ctx context.Context, siteID int64, from, to string) (int64, error)) (int64, int64, error) {
 		c, err := get(ctx, site.ID, w.From, w.To)
@@ -440,47 +444,25 @@ func runProductOverview(ctx context.Context, env *Env, args map[string]any) (*Re
 		add("activePeople", "活跃用户（去重）", float64(c), float64(pr), "")
 	}
 	if counts.Errors > 0 && p.CurrentRelease != "" {
-		sum := func(from, to string) (float64, error) {
-			pts, err := env.Store.MXDPErrorDaily(ctx, site.ID, p.CurrentRelease, from, to)
-			n := 0.0
-			for _, x := range pts {
-				n += x.Value
-			}
-			return n, err
-		}
-		c, err := sum(w.From, w.To)
+		// Occurrences in the window of the error groups still happening in
+		// the current release, and how many such groups occurred. Per-day
+		// counts are not per release, so the period before would mostly
+		// count older releases: these two carry no previous value.
+		pts, err := env.Store.MXDPErrorDaily(ctx, site.ID, p.CurrentRelease, w.From, w.To)
 		if err != nil {
 			return nil, err
 		}
-		pr, err := sum(w.PrevFrom, w.PrevTo)
+		c := 0.0
+		for _, x := range pts {
+			c += x.Value
+		}
+		es, err := env.Store.MXDPErrors(ctx, store.MXDPErrorQuery{SiteID: site.ID, Release: p.CurrentRelease, From: w.From, To: w.To,
+			Since: productDayStart(w.From, p.Timezone), Limit: 500})
 		if err != nil {
 			return nil, err
 		}
-		groups := func(from, to string, current bool) (float64, error) {
-			es, err := env.Store.MXDPErrors(ctx, store.MXDPErrorQuery{SiteID: site.ID, Release: p.CurrentRelease, From: from, To: to,
-				Since: productDayStart(from, p.Timezone), Limit: 500})
-			if err != nil {
-				return 0, err
-			}
-			// Since has no upper bound: for the earlier period count only groups with occurrences in it.
-			n := 0.0
-			for _, e := range es {
-				if e.Recent > 0 || current {
-					n++
-				}
-			}
-			return n, nil
-		}
-		gc, err := groups(w.From, w.To, true)
-		if err != nil {
-			return nil, err
-		}
-		gp, err := groups(w.PrevFrom, w.PrevTo, false)
-		if err != nil {
-			return nil, err
-		}
-		add("errorsCurrentRelease", "错误次数（当前版本）", c, pr, "")
-		add("errorGroupsCurrentRelease", "仍在发生的错误种类（当前版本）", gc, gp, "")
+		addCurrent("errorsCurrentRelease", "本期内当前版本仍在发生的错误的次数", c, "")
+		addCurrent("errorGroupsCurrentRelease", "当前版本仍在发生的错误种类（本期出现过的）", float64(len(es)), "")
 	}
 	if counts.Requests > 0 {
 		c, err := env.Store.MXDPRequestTotals(ctx, site.ID, w.From, w.To)
@@ -549,9 +531,15 @@ func runProductOverview(ctx context.Context, env *Env, args map[string]any) (*Re
 
 	card := &Card{Type: "table", Title: "产品概览：" + orDefault(p.Name, site.Host), Columns: []any{"指标", "本期", "上期"}}
 	for _, m := range metrics {
-		c, pr := any(m.Current), any(m.Previous)
+		c, pr := any(m.Current), any("—")
+		if m.Previous != nil {
+			pr = *m.Previous
+		}
 		if m.Unit == "ratio" {
-			c, pr = pct(m.Current), pct(m.Previous)
+			c = pct(m.Current)
+			if m.Previous != nil {
+				pr = pct(*m.Previous)
+			}
 		}
 		card.Rows = append(card.Rows, []any{m.Name, c, pr})
 	}
@@ -566,7 +554,8 @@ func runProductOverview(ctx context.Context, env *Env, args map[string]any) (*Re
 			"sourceRoot": p.SourceRoot, "timezone": p.Timezone, "scopes": p.Scopes, "fetchedAt": timeText(p.FetchedAt)},
 		"latestDay": w.Latest, "from": w.From, "to": w.To, "prevFrom": w.PrevFrom, "prevTo": w.PrevTo,
 		"metrics": metrics, "eventTypes": events,
-		"note": "日期是产品时区的日期；用户只给汇总数字。没有出现的指标是产品没有提供（token 没有对应权限或产品不报）。",
+		"note": "日期是产品时区的日期；用户只给汇总数字。没有出现的指标是产品没有提供（token 没有对应权限或产品不报）。" +
+			"没有 previous 的指标不和上一周期比：当前版本的错误次数和种类只算本期（每天的次数不分版本，上一周期大多是旧版本的错误）。",
 	}
 	return &Result{Text: jsonText(res), Card: card}, nil
 }
