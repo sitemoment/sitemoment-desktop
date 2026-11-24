@@ -141,14 +141,38 @@ var mxdpPurge = []string{
 	"DELETE FROM mxdp_ai WHERE site_id = ?",
 }
 
+// ErrMXDPRebound means a sync run's write was refused because the site is
+// no longer bound to the MXDP base the run reads from (it was rebound to
+// another address or unbound meanwhile). Nothing was written.
+var ErrMXDPRebound = errors.New("store: the site's product data source changed")
+
+// checkMXDPBase fails with ErrMXDPRebound unless the site is bound to base
+// (a non-empty base), inside tx.
+func checkMXDPBase(ctx context.Context, tx *sql.Tx, siteID int64, base string) error {
+	var cur string
+	err := tx.QueryRowContext(ctx, "SELECT mxdp_base FROM sites WHERE id = ?", siteID).Scan(&cur)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrMXDPRebound
+	}
+	if err != nil {
+		return err
+	}
+	if base == "" || cur != base {
+		return ErrMXDPRebound
+	}
+	return nil
+}
+
 // BindMXDP sets the site's MXDP API base ("" unbinds). A different base
 // deletes all the site's MXDP data, cursors and sync ledger.
 func (s *Store) BindMXDP(ctx context.Context, id int64, base string) error {
 	return s.rebind(ctx, id, "", "mxdp_base", "", base, "mxdp", mxdpPurge...)
 }
 
-// SaveMXDPProduct writes the manifest snapshot of p.SiteID.
-func (s *Store) SaveMXDPProduct(ctx context.Context, p MXDPProduct) error {
+// SaveMXDPProduct writes the manifest snapshot of p.SiteID, read from base;
+// it writes nothing and returns ErrMXDPRebound when the site is no longer
+// bound to base.
+func (s *Store) SaveMXDPProduct(ctx context.Context, base string, p MXDPProduct) error {
 	scopes := p.Scopes
 	if scopes == nil {
 		scopes = []string{}
@@ -165,12 +189,17 @@ func (s *Store) SaveMXDPProduct(ctx context.Context, p MXDPProduct) error {
 	if tz == "" {
 		tz = "UTC"
 	}
-	_, err = s.db.ExecContext(ctx, "INSERT INTO mxdp_products (site_id, product_id, name, url, description, current_release, repository, source_root, timezone, retention_days, scopes, manifest, fetched_at) "+
-		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(site_id) DO UPDATE SET product_id = excluded.product_id, name = excluded.name, url = excluded.url, "+
-		"description = excluded.description, current_release = excluded.current_release, repository = excluded.repository, source_root = excluded.source_root, "+
-		"timezone = excluded.timezone, retention_days = excluded.retention_days, scopes = excluded.scopes, manifest = excluded.manifest, fetched_at = excluded.fetched_at",
-		p.SiteID, p.ProductID, p.Name, p.URL, p.Description, p.CurrentRelease, p.Repository, p.SourceRoot, tz, p.RetentionDays, string(sj), manifest, p.FetchedAt)
-	return err
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := checkMXDPBase(ctx, tx, p.SiteID, base); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "INSERT INTO mxdp_products (site_id, product_id, name, url, description, current_release, repository, source_root, timezone, retention_days, scopes, manifest, fetched_at) "+
+			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(site_id) DO UPDATE SET product_id = excluded.product_id, name = excluded.name, url = excluded.url, "+
+			"description = excluded.description, current_release = excluded.current_release, repository = excluded.repository, source_root = excluded.source_root, "+
+			"timezone = excluded.timezone, retention_days = excluded.retention_days, scopes = excluded.scopes, manifest = excluded.manifest, fetched_at = excluded.fetched_at",
+			p.SiteID, p.ProductID, p.Name, p.URL, p.Description, p.CurrentRelease, p.Repository, p.SourceRoot, tz, p.RetentionDays, string(sj), manifest, p.FetchedAt)
+		return err
+	})
 }
 
 // MXDPProduct returns the site's manifest snapshot or ErrNotFound.
@@ -218,9 +247,14 @@ func saveCursor(ctx context.Context, tx *sql.Tx, siteID int64, resource, cursor 
 }
 
 // putPage writes rows with put and, in the same transaction, saves the
-// page's next cursor ("" leaves the saved one alone).
-func (s *Store) putPage(ctx context.Context, siteID int64, resource, cursor string, at int64, put func(tx *sql.Tx) error) error {
+// page's next cursor ("" leaves the saved one alone). The page was read
+// from base: when the site is no longer bound to it, nothing is written and
+// the error is ErrMXDPRebound.
+func (s *Store) putPage(ctx context.Context, siteID int64, base, resource, cursor string, at int64, put func(tx *sql.Tx) error) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := checkMXDPBase(ctx, tx, siteID, base); err != nil {
+			return err
+		}
 		if err := put(tx); err != nil {
 			return err
 		}
@@ -237,8 +271,8 @@ func b2i(b bool) int {
 
 // PutMXDPPeople overwrites people by id and saves the cursor. A tombstone
 // clears the person's profile and deletes all their events.
-func (s *Store) PutMXDPPeople(ctx context.Context, siteID int64, rows []MXDPPerson, cursor string, at int64) error {
-	return s.putPage(ctx, siteID, "people", cursor, at, func(tx *sql.Tx) error {
+func (s *Store) PutMXDPPeople(ctx context.Context, siteID int64, base string, rows []MXDPPerson, cursor string, at int64) error {
+	return s.putPage(ctx, siteID, base, "people", cursor, at, func(tx *sql.Tx) error {
 		ins, err := tx.PrepareContext(ctx, "INSERT INTO mxdp_people (site_id, id, updated_at, created_at, day, display_name, locale, deleted, reason, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "+
 			"ON CONFLICT(site_id, id) DO UPDATE SET updated_at = excluded.updated_at, created_at = excluded.created_at, day = excluded.day, display_name = excluded.display_name, "+
 			"locale = excluded.locale, deleted = excluded.deleted, reason = excluded.reason, data = excluded.data")
@@ -264,8 +298,8 @@ func (s *Store) PutMXDPPeople(ctx context.Context, siteID int64, rows []MXDPPers
 
 // PutMXDPEvents overwrites events by id and saves the cursor. Events of a
 // person stored as a tombstone are dropped.
-func (s *Store) PutMXDPEvents(ctx context.Context, siteID int64, rows []MXDPEvent, cursor string, at int64) error {
-	return s.putPage(ctx, siteID, "events", cursor, at, func(tx *sql.Tx) error {
+func (s *Store) PutMXDPEvents(ctx context.Context, siteID int64, base string, rows []MXDPEvent, cursor string, at int64) error {
+	return s.putPage(ctx, siteID, base, "events", cursor, at, func(tx *sql.Tx) error {
 		ins, err := tx.PrepareContext(ctx, "INSERT INTO mxdp_events (site_id, id, person_id, type, occurred_at, updated_at, day, title, data) "+
 			"SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM mxdp_people WHERE site_id = ? AND id = ? AND deleted = 1) "+
 			"ON CONFLICT(site_id, id) DO UPDATE SET person_id = excluded.person_id, type = excluded.type, occurred_at = excluded.occurred_at, "+
@@ -285,8 +319,8 @@ func (s *Store) PutMXDPEvents(ctx context.Context, siteID int64, rows []MXDPEven
 
 // PutMXDPErrors overwrites error groups by id, overwrites their served
 // days and saves the cursor.
-func (s *Store) PutMXDPErrors(ctx context.Context, siteID int64, rows []MXDPError, cursor string, at int64) error {
-	return s.putPage(ctx, siteID, "errors", cursor, at, func(tx *sql.Tx) error {
+func (s *Store) PutMXDPErrors(ctx context.Context, siteID int64, base string, rows []MXDPError, cursor string, at int64) error {
+	return s.putPage(ctx, siteID, base, "errors", cursor, at, func(tx *sql.Tx) error {
 		ins, err := tx.PrepareContext(ctx, "INSERT INTO mxdp_errors (site_id, id, updated_at, source, level, type, message, file, line_no, func_name, route, first_seen, last_seen, first_release, last_release, total) "+
 			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(site_id, id) DO UPDATE SET updated_at = excluded.updated_at, source = excluded.source, "+
 			"level = excluded.level, type = excluded.type, message = excluded.message, file = excluded.file, line_no = excluded.line_no, func_name = excluded.func_name, "+
@@ -318,8 +352,8 @@ func (s *Store) PutMXDPErrors(ctx context.Context, siteID int64, rows []MXDPErro
 }
 
 // PutMXDPRequests overwrites request stats by id and saves the cursor.
-func (s *Store) PutMXDPRequests(ctx context.Context, siteID int64, rows []MXDPRequest, cursor string, at int64) error {
-	return s.putPage(ctx, siteID, "requests", cursor, at, func(tx *sql.Tx) error {
+func (s *Store) PutMXDPRequests(ctx context.Context, siteID int64, base string, rows []MXDPRequest, cursor string, at int64) error {
+	return s.putPage(ctx, siteID, base, "requests", cursor, at, func(tx *sql.Tx) error {
 		ins, err := tx.PrepareContext(ctx, "INSERT INTO mxdp_requests (site_id, id, day, route, total, status_4xx, status_5xx, avg_ms, p50_ms, p95_ms, p99_ms, max_ms, updated_at) "+
 			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(site_id, id) DO UPDATE SET day = excluded.day, route = excluded.route, total = excluded.total, "+
 			"status_4xx = excluded.status_4xx, status_5xx = excluded.status_5xx, avg_ms = excluded.avg_ms, p50_ms = excluded.p50_ms, p95_ms = excluded.p95_ms, "+
@@ -338,8 +372,8 @@ func (s *Store) PutMXDPRequests(ctx context.Context, siteID int64, rows []MXDPRe
 }
 
 // PutMXDPAI overwrites AI stats by id and saves the cursor.
-func (s *Store) PutMXDPAI(ctx context.Context, siteID int64, rows []MXDPAI, cursor string, at int64) error {
-	return s.putPage(ctx, siteID, "ai", cursor, at, func(tx *sql.Tx) error {
+func (s *Store) PutMXDPAI(ctx context.Context, siteID int64, base string, rows []MXDPAI, cursor string, at int64) error {
+	return s.putPage(ctx, siteID, base, "ai", cursor, at, func(tx *sql.Tx) error {
 		ins, err := tx.PrepareContext(ctx, "INSERT INTO mxdp_ai (site_id, id, day, kind, model, credential, upstream_model, calls, failures, retried, avg_ms, p50_ms, p95_ms, max_ms, "+
 			"prompt_tokens, completion_tokens, images, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(site_id, id) DO UPDATE SET "+
 			"day = excluded.day, kind = excluded.kind, model = excluded.model, credential = excluded.credential, upstream_model = excluded.upstream_model, "+
@@ -360,10 +394,15 @@ func (s *Store) PutMXDPAI(ctx context.Context, siteID int64, rows []MXDPAI, curs
 	})
 }
 
-// MarkMXDPFetched records a completed sync (sync_days source "mxdp", slice
-// "fetch", day = the UTC day of at); LastFetched reads it back.
-func (s *Store) MarkMXDPFetched(ctx context.Context, siteID, at int64) error {
+// MarkMXDPFetched records a completed sync of base (sync_days source
+// "mxdp", slice "fetch", day = the UTC day of at); LastFetched reads it
+// back. It returns ErrMXDPRebound, recording nothing, when the site is no
+// longer bound to base.
+func (s *Store) MarkMXDPFetched(ctx context.Context, siteID int64, base string, at int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := checkMXDPBase(ctx, tx, siteID, base); err != nil {
+			return err
+		}
 		today := time.Unix(at, 0).UTC().Format(DayLayout)
 		return recordDays(ctx, tx, siteID, "mxdp", "fetch", today, today, map[string]int{today: 1}, at)
 	})

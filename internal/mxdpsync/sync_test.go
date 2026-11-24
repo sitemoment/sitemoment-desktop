@@ -23,7 +23,7 @@ const token = "tok-0123456789abcdef0123456789abcdef-secret"
 
 type tokens map[int64]string
 
-func (t tokens) MXDPToken(id int64) (string, error) {
+func (t tokens) MXDPToken(id int64, _ string) (string, error) {
 	if v, ok := t[id]; ok {
 		return v, nil
 	}
@@ -196,7 +196,7 @@ func TestInvalidCursorStartsOver(t *testing.T) {
 	e := setup(t, mxdp.ScopePeople)
 	e.srv.Disable(mxdp.ResourceEvents)
 	fill(e.srv)
-	if err := e.st.PutMXDPPeople(ctx, e.site.ID, nil, "made-up", 1); err != nil {
+	if err := e.st.PutMXDPPeople(ctx, e.site.ID, e.site.MXDPBase, nil, "made-up", 1); err != nil {
 		t.Fatal(err)
 	}
 	res, err := e.s.SyncSite(ctx, e.site)
@@ -355,6 +355,7 @@ func TestErrorsNeverCarryTheToken(t *testing.T) {
 	e.srv.Fail(1, 403)
 	_, err = e.s.SyncSite(ctx, e.site)
 	check("403", err, mxdp.ErrForbidden)
+	e.st.BindMXDP(ctx, e.site.ID, "")
 	_, err = e.s.SyncSite(ctx, store.Site{ID: e.site.ID})
 	check("unbound", err, ErrNotBound)
 	empty := mxdptest.New(t)

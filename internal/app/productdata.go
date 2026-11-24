@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/sitemoment/sitemoment-desktop/internal/mxdp"
-	"github.com/sitemoment/sitemoment-desktop/internal/secret"
 	"github.com/sitemoment/sitemoment-desktop/internal/store"
 )
 
@@ -424,12 +423,9 @@ func (p *ProductService) ErrorDetail(ctx context.Context, siteID int64, id strin
 	if site.MXDPBase == "" {
 		return ErrorDetail{}, errors.New("还没有绑定产品数据")
 	}
-	token, err := p.Secrets.Get(mxdpTokenKey(siteID))
-	if errors.Is(err, secret.ErrNotFound) {
-		return ErrorDetail{}, errors.New(syncMessage(errNoMXDPToken))
-	}
+	token, err := (&MXDPTokens{Secrets: p.Secrets}).MXDPToken(siteID, site.MXDPBase)
 	if err != nil {
-		return ErrorDetail{}, err
+		return ErrorDetail{}, errors.New(syncMessage(err))
 	}
 	e, err := (&mxdp.Client{HTTP: p.HTTP, Base: site.MXDPBase, Token: token, Limiter: p.Limiter}).ErrorDetail(ctx, id)
 	if errors.Is(err, mxdp.ErrNotFound) {

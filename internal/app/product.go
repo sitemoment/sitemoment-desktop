@@ -23,17 +23,34 @@ func mxdpTokenKey(siteID int64) string { return "mxdp-" + strconv.FormatInt(site
 // errNoMXDPToken means the site's token is missing from the keychain.
 var errNoMXDPToken = fmt.Errorf("产品数据的 token 不在钥匙串里，请重新连接: %w", mxdp.ErrUnauthorized)
 
+// errMXDPOtherBase means the keychain holds a token for another address
+// than the one asked for (or a value without an address).
+var errMXDPOtherBase = fmt.Errorf("产品数据没有连接到这个地址，请重新连接: %w", mxdp.ErrUnauthorized)
+
+// mxdpSecret is the keychain value of a site's MXDP token: the API base it
+// belongs to, a newline, the token. Tying the two keeps a sync that still
+// reads an earlier address from sending it a newer address's token.
+func mxdpSecret(base, token string) string { return base + "\n" + token }
+
 // MXDPTokens reads sites' MXDP tokens from the keychain (mxdpsync.Tokens).
 // It is not a frontend service.
 type MXDPTokens struct{ Secrets secret.Store }
 
-// MXDPToken implements mxdpsync.Tokens.
-func (m *MXDPTokens) MXDPToken(siteID int64) (string, error) {
-	t, err := m.Secrets.Get(mxdpTokenKey(siteID))
+// MXDPToken implements mxdpsync.Tokens: the site's token, only when it was
+// saved for base.
+func (m *MXDPTokens) MXDPToken(siteID int64, base string) (string, error) {
+	v, err := m.Secrets.Get(mxdpTokenKey(siteID))
 	if errors.Is(err, secret.ErrNotFound) {
 		return "", errNoMXDPToken
 	}
-	return t, err
+	if err != nil {
+		return "", err
+	}
+	b, t, ok := strings.Cut(v, "\n")
+	if !ok || base == "" || b != base || t == "" {
+		return "", errMXDPOtherBase
+	}
+	return t, nil
 }
 
 // ProductService binds a site to a product's MXDP data source.
@@ -83,13 +100,23 @@ func (p *ProductService) Connect(ctx context.Context, siteID int64, base, token 
 	if err != nil {
 		return ProductInfo{}, errors.New(syncMessage(err))
 	}
-	if err := p.Secrets.Set(mxdpTokenKey(siteID), token); err != nil {
+	key := mxdpTokenKey(siteID)
+	prev, perr := p.Secrets.Get(key)
+	if err := p.Secrets.Set(key, mxdpSecret(api, token)); err != nil {
 		return ProductInfo{}, err
 	}
-	if err := p.Store.BindMXDP(ctx, siteID, api); err != nil {
-		return ProductInfo{}, err
+	err = p.Store.BindMXDP(ctx, siteID, api)
+	if err == nil {
+		err = p.Store.SaveMXDPProduct(ctx, api, mxdpsync.Snapshot(siteID, m, p.now().Unix()))
 	}
-	if err := p.Store.SaveMXDPProduct(ctx, mxdpsync.Snapshot(siteID, m, p.now().Unix())); err != nil {
+	if err != nil {
+		// Best effort: put back the secret this call replaced.
+		switch {
+		case perr == nil:
+			_ = p.Secrets.Set(key, prev)
+		case errors.Is(perr, secret.ErrNotFound):
+			_ = p.Secrets.Delete(key)
+		}
 		return ProductInfo{}, err
 	}
 	if p.Sync != nil {

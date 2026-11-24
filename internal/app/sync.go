@@ -574,6 +574,8 @@ func syncMessage(err error) string {
 		return "还没有选择 Search Console 资源"
 	case errors.Is(err, errNoMXDPToken):
 		return "产品数据的 token 不在钥匙串里，请重新连接"
+	case errors.Is(err, errMXDPOtherBase):
+		return "产品数据没有连接到这个地址，请重新连接"
 	case errors.Is(err, mxdp.ErrUnauthorized), errors.Is(err, mxdp.ErrForbidden):
 		return "产品数据：token 无效或权限不足"
 	case errors.Is(err, mxdp.ErrRateLimited):

@@ -295,11 +295,11 @@ func TestProgressMXDP(t *testing.T) {
 	if src.Label != "产品数据" || src.State != stateBackfilling || len(src.Slices) != 1 || src.Slices[0].Label != "全部资源" {
 		t.Fatalf("before a sync: %+v", src)
 	}
-	st.SaveMXDPProduct(ctx, store.MXDPProduct{SiteID: site.ID, ProductID: "p", FetchedAt: 1,
+	st.SaveMXDPProduct(ctx, "https://example.com/mxdp/v1", store.MXDPProduct{SiteID: site.ID, ProductID: "p", FetchedAt: 1,
 		Manifest: `{"resources":[{"name":"errors"},{"name":"requests"},{"name":"ai"}]}`})
-	st.PutMXDPRequests(ctx, site.ID, []store.MXDPRequest{{ID: "x", Day: "2026-11-08", Route: "GET /", Total: 1}}, "", 1)
+	st.PutMXDPRequests(ctx, site.ID, "https://example.com/mxdp/v1", []store.MXDPRequest{{ID: "x", Day: "2026-11-08", Route: "GET /", Total: 1}}, "", 1)
 	now := time.Now().Unix()
-	st.MarkMXDPFetched(ctx, site.ID, now)
+	st.MarkMXDPFetched(ctx, site.ID, "https://example.com/mxdp/v1", now)
 	rows, _ = s.Progress(ctx)
 	src = findSource(t, rows[0], "mxdp")
 	sl := src.Slices[0]

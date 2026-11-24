@@ -52,10 +52,10 @@ func productEnv(t *testing.T) *Env {
 	site, err := st.Site(ctx, id)
 	ok(t, err)
 	env.Site = site
-	ok(t, st.SaveMXDPProduct(ctx, store.MXDPProduct{SiteID: id, ProductID: "demo", Name: "Demo", URL: "https://demo.example", CurrentRelease: "r2",
+	ok(t, st.SaveMXDPProduct(ctx, site.MXDPBase, store.MXDPProduct{SiteID: id, ProductID: "demo", Name: "Demo", URL: "https://demo.example", CurrentRelease: "r2",
 		Repository: "github.com/acme/snap", SourceRoot: "server", Timezone: "UTC", Scopes: []string{"people", "ops"},
 		Manifest: `{"event_types":[{"type":"feedback","description":"用户反馈"},{"type":"signup","description":"注册"}]}`, FetchedAt: unixAt("2026-11-09", 0)}))
-	ok(t, st.PutMXDPPeople(ctx, id, []store.MXDPPerson{
+	ok(t, st.PutMXDPPeople(ctx, id, site.MXDPBase, []store.MXDPPerson{
 		{ID: "p1", UpdatedAt: 1, Day: "2026-11-02", DisplayName: "Zelda Quartermaine", Locale: "en",
 			Data: `{"identities":[{"kind":"email","value":"zelda.q@secret-mail.test"},{"kind":"handle","value":"zq_handle"}],"attributes":{"phone":"+1-555-0199"}}`},
 		{ID: "p2", UpdatedAt: 1, Day: "2026-11-08", DisplayName: "Yorick Pemberton", Data: `{"identities":[{"kind":"email","value":"yorick@hidden.test"}]}`},
@@ -70,8 +70,8 @@ func productEnv(t *testing.T) *Env {
 			Title: "Export slow — Zelda Quartermaine, mail zelda.q@secret-mail.test", Data: `{"body_markdown":"Hi, zq_handle here (zelda.q@secret-mail.test). ` + strings.Repeat("慢", 600) + `"}`},
 		store.MXDPEvent{ID: "s2", PersonID: "p2", Type: "signup", OccurredAt: unixAt("2026-11-08", 2), Day: "2026-11-08", Title: "Signed up", Data: `{"body_markdown":"welcome"}`},
 	)
-	ok(t, st.PutMXDPEvents(ctx, id, evs, "", 1))
-	ok(t, st.PutMXDPErrors(ctx, id, []store.MXDPError{
+	ok(t, st.PutMXDPEvents(ctx, id, site.MXDPBase, evs, "", 1))
+	ok(t, st.PutMXDPErrors(ctx, id, site.MXDPBase, []store.MXDPError{
 		{ID: "e_cur", UpdatedAt: 1, Source: "server", Level: "error", Message: "quota failed for zelda.q@secret-mail.test", File: "internal/api/usage.go", Line: 203,
 			Route: "GET /api/usage", FirstSeen: unixAt("2026-11-01", 1), LastSeen: unixAt("2026-11-08", 1), FirstRelease: "r1", LastRelease: "r2", Total: 9,
 			Days: []store.MXDPErrorDay{{Day: "2026-11-01", Total: 2}, {Day: "2026-11-08", Total: 7}}},
@@ -80,12 +80,12 @@ func productEnv(t *testing.T) *Env {
 		{ID: "e_old", UpdatedAt: 1, Source: "web", Message: "old", LastSeen: unixAt("2026-11-03", 1), FirstRelease: "r1", LastRelease: "r1", Total: 4,
 			Days: []store.MXDPErrorDay{{Day: "2026-11-03", Total: 4}}},
 	}, "", 1))
-	ok(t, st.PutMXDPRequests(ctx, id, []store.MXDPRequest{
+	ok(t, st.PutMXDPRequests(ctx, id, site.MXDPBase, []store.MXDPRequest{
 		{ID: "1", Day: "2026-11-08", Route: "GET /a", Total: 1000, Status5xx: 10, P95Ms: 100},
 		{ID: "2", Day: "2026-11-08", Route: "POST /b", Total: 10, P95Ms: 5000},
 		{ID: "3", Day: "2026-10-31", Route: "GET /a", Total: 500, P95Ms: 50},
 	}, "", 1))
-	ok(t, st.PutMXDPAI(ctx, id, []store.MXDPAI{
+	ok(t, st.PutMXDPAI(ctx, id, site.MXDPBase, []store.MXDPAI{
 		{ID: "1", Day: "2026-11-08", Kind: "llm", Model: "default", Credential: "gpt-main", UpstreamModel: "m", Calls: 40, Failures: 2, Retried: 3, P95Ms: 900},
 		{ID: "2", Day: "2026-10-30", Kind: "llm", Model: "default", Credential: "gpt-main", UpstreamModel: "m", Calls: 20},
 		{ID: "3", Day: "2026-11-08", Kind: "llm", Model: "default", Calls: 5, Failures: 5},

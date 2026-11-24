@@ -9,8 +9,8 @@ import (
 
 func TestMXDPPeopleAndEventQueries(t *testing.T) {
 	st := open(t)
-	site, _ := st.AddSite(ctx, "example.com", 1)
-	other, _ := st.AddSite(ctx, "other.com", 1)
+	site := boundSite(t, st, "example.com")
+	other := boundSite(t, st, "other.com")
 	if d, err := st.MXDPLatestDay(ctx, site.ID); err != nil || d != "" {
 		t.Fatalf("empty latest = %q, %v", d, err)
 	}
@@ -20,15 +20,15 @@ func TestMXDPPeopleAndEventQueries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(st.PutMXDPPeople(ctx, site.ID, []MXDPPerson{
+	must(st.PutMXDPPeople(ctx, site.ID, tb, []MXDPPerson{
 		{ID: "p1", UpdatedAt: 1, Day: "2026-11-01", DisplayName: "Lin"},
 		{ID: "p2", UpdatedAt: 1, Day: "2026-11-01"},
 		{ID: "p3", UpdatedAt: 1, Day: "2026-11-03"},
 		{ID: "p4", UpdatedAt: 1, Day: "2026-10-20"},
 		{ID: "gone", UpdatedAt: 1, Day: "2026-11-02", Deleted: true},
 	}, "", 1))
-	must(st.PutMXDPPeople(ctx, other.ID, []MXDPPerson{{ID: "x", UpdatedAt: 1, Day: "2026-11-02"}}, "", 1))
-	must(st.PutMXDPEvents(ctx, site.ID, []MXDPEvent{
+	must(st.PutMXDPPeople(ctx, other.ID, tb, []MXDPPerson{{ID: "x", UpdatedAt: 1, Day: "2026-11-02"}}, "", 1))
+	must(st.PutMXDPEvents(ctx, site.ID, tb, []MXDPEvent{
 		{ID: "a1", PersonID: "p1", Type: ActiveDayType, OccurredAt: 10, Day: "2026-11-01"},
 		{ID: "a2", PersonID: "p2", Type: ActiveDayType, OccurredAt: 11, Day: "2026-11-01"},
 		{ID: "a3", PersonID: "p1", Type: ActiveDayType, OccurredAt: 20, Day: "2026-11-02"},
@@ -37,7 +37,7 @@ func TestMXDPPeopleAndEventQueries(t *testing.T) {
 		{ID: "f2", PersonID: "p2", Type: "feedback", OccurredAt: 40, Day: "2026-11-03", Title: "Love it"},
 		{ID: "s1", PersonID: "p2", Type: "signup", OccurredAt: 9, Day: "2026-11-01", Title: "Signed up"},
 	}, "", 1))
-	must(st.PutMXDPEvents(ctx, other.ID, []MXDPEvent{{ID: "o", PersonID: "x", Type: ActiveDayType, OccurredAt: 1, Day: "2026-11-09"}}, "", 1))
+	must(st.PutMXDPEvents(ctx, other.ID, tb, []MXDPEvent{{ID: "o", PersonID: "x", Type: ActiveDayType, OccurredAt: 1, Day: "2026-11-09"}}, "", 1))
 
 	if d, _ := st.MXDPLatestDay(ctx, site.ID); d != "2026-11-03" {
 		t.Fatalf("latest = %q", d)
@@ -80,7 +80,7 @@ func TestMXDPPeopleAndEventQueries(t *testing.T) {
 		t.Fatalf("recent active_day = %+v", r)
 	}
 
-	empty, _ := st.AddSite(ctx, "empty.com", 1)
+	empty := boundSite(t, st, "empty.com")
 	if ok, _ := st.MXDPHasActiveDays(ctx, empty.ID); ok {
 		t.Fatal("active days on an empty site")
 	}
@@ -91,8 +91,8 @@ func TestMXDPPeopleAndEventQueries(t *testing.T) {
 
 func TestMXDPErrorQueries(t *testing.T) {
 	st := open(t)
-	site, _ := st.AddSite(ctx, "example.com", 1)
-	err := st.PutMXDPErrors(ctx, site.ID, []MXDPError{
+	site := boundSite(t, st, "example.com")
+	err := st.PutMXDPErrors(ctx, site.ID, tb, []MXDPError{
 		{ID: "e_old", LastRelease: "r1", LastSeen: 100, Total: 50, Days: []MXDPErrorDay{{"2026-11-01", 40}}},
 		{ID: "e_a", LastRelease: "r2", LastSeen: 300, Total: 9, File: "internal/a.go", Line: 12, Message: "boom",
 			Days: []MXDPErrorDay{{"2026-10-20", 100}, {"2026-11-02", 2}, {"2026-11-03", 3}}},
@@ -129,8 +129,8 @@ func TestMXDPErrorQueries(t *testing.T) {
 
 func TestMXDPRequestAndAIQueries(t *testing.T) {
 	st := open(t)
-	site, _ := st.AddSite(ctx, "example.com", 1)
-	err := st.PutMXDPRequests(ctx, site.ID, []MXDPRequest{
+	site := boundSite(t, st, "example.com")
+	err := st.PutMXDPRequests(ctx, site.ID, tb, []MXDPRequest{
 		{ID: "1a", Day: "2026-11-01", Route: "GET /a", Total: 100, Status5xx: 1, AvgMs: 10, P95Ms: 50, MaxMs: 90},
 		{ID: "2a", Day: "2026-11-02", Route: "GET /a", Total: 300, Status5xx: 1, Status4xx: 3, AvgMs: 30, P95Ms: 100, MaxMs: 400},
 		{ID: "1b", Day: "2026-11-01", Route: "POST /b", Total: 10, Status5xx: 2, AvgMs: 900, P95Ms: 2500, MaxMs: 3000},
@@ -169,7 +169,7 @@ func TestMXDPRequestAndAIQueries(t *testing.T) {
 		t.Fatalf("bad order: %v", err)
 	}
 
-	err = st.PutMXDPAI(ctx, site.ID, []MXDPAI{
+	err = st.PutMXDPAI(ctx, site.ID, tb, []MXDPAI{
 		{ID: "1", Day: "2026-11-01", Kind: "llm", Model: "default", Credential: "gpt-main", UpstreamModel: "gpt-x", Calls: 100, Failures: 1, Retried: 2,
 			AvgMs: 1000, P95Ms: 2000, MaxMs: 5000, PromptTokens: 10, CompletionTokens: 5},
 		{ID: "2", Day: "2026-11-02", Kind: "llm", Model: "default", Credential: "gpt-main", UpstreamModel: "gpt-x", Calls: 300, Failures: 3,
@@ -196,15 +196,15 @@ func TestMXDPRequestAndAIQueries(t *testing.T) {
 
 func TestMXDPEventBodies(t *testing.T) {
 	st := open(t)
-	site, _ := st.AddSite(ctx, "example.com", 1)
-	other, _ := st.AddSite(ctx, "other.com", 1)
-	if err := st.PutMXDPEvents(ctx, site.ID, []MXDPEvent{
+	site := boundSite(t, st, "example.com")
+	other := boundSite(t, st, "other.com")
+	if err := st.PutMXDPEvents(ctx, site.ID, tb, []MXDPEvent{
 		{ID: "f1", PersonID: "p1", Type: "feedback", Day: "2026-11-02", Data: `{"body_markdown":"Export is slow","attributes":{"plan":"pro"}}`},
 		{ID: "f2", PersonID: "p2", Type: "feedback", Day: "2026-11-02", Data: `{}`},
 	}, "", 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.PutMXDPEvents(ctx, other.ID, []MXDPEvent{{ID: "f1", PersonID: "x", Type: "feedback", Day: "2026-11-02", Data: `{"body_markdown":"other site"}`}}, "", 1); err != nil {
+	if err := st.PutMXDPEvents(ctx, other.ID, tb, []MXDPEvent{{ID: "f1", PersonID: "x", Type: "feedback", Day: "2026-11-02", Data: `{"body_markdown":"other site"}`}}, "", 1); err != nil {
 		t.Fatal(err)
 	}
 	got, err := st.MXDPEventBodies(ctx, site.ID, []string{"f1", "f2", "nope"})

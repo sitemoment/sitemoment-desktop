@@ -149,7 +149,7 @@ func TestProductTilesNeedBindingAndData(t *testing.T) {
 		t.Fatalf("summary without data = %+v, %v", s, err)
 	}
 	// Only ops data: no user tiles.
-	st.PutMXDPRequests(ctx, site.ID, []store.MXDPRequest{{ID: "x", Day: "2026-11-08", Route: "GET /", Total: 4, Status5xx: 1}}, "", 1)
+	st.PutMXDPRequests(ctx, site.ID, "https://example.com/mxdp/v1", []store.MXDPRequest{{ID: "x", Day: "2026-11-08", Route: "GET /", Total: 4, Status5xx: 1}}, "", 1)
 	tiles, err := mxdpTiles(ctx, st, site, 7, "")
 	if err != nil || len(tiles) != 1 || tiles[0].Label != "5xx 比例" || tiles[0].Current != 0.25 || !tiles[0].NoPrevious {
 		t.Fatalf("ops-only tiles = %+v, %v", tiles, err)

@@ -33,9 +33,10 @@ const (
 // ErrNotBound means the site has no MXDP address.
 var ErrNotBound = errors.New("mxdpsync: site has no product data source")
 
-// Tokens looks up a site's MXDP token.
+// Tokens looks up a site's MXDP token for base: it returns the token only
+// when it was saved for that address, and an error otherwise.
 type Tokens interface {
-	MXDPToken(siteID int64) (string, error)
+	MXDPToken(siteID int64, base string) (string, error)
 }
 
 // Syncer copies one site's MXDP data into the store.
@@ -70,9 +71,30 @@ func (s *Syncer) now() time.Time {
 // complete run is recorded so the next run within RefreshAfter is skipped.
 func (s *Syncer) SyncSite(ctx context.Context, site store.Site) (gscsync.Result, error) {
 	var res gscsync.Result
-	if site.MXDPBase == "" {
+	// The caller's Site may have been read long ago: sync the address the
+	// site is bound to now. Every write below is refused (ErrMXDPRebound)
+	// once the site is bound elsewhere; the run then just stops, and the
+	// sync queued by the rebinding reads the new address.
+	cur, err := s.Store.Site(ctx, site.ID)
+	if err != nil {
+		return res, err
+	}
+	base := cur.MXDPBase
+	if base == "" {
+		if site.MXDPBase != "" {
+			return res, nil // unbound since the caller looked
+		}
 		return res, ErrNotBound
 	}
+	res, err = s.sync(ctx, site.ID, base)
+	if errors.Is(err, store.ErrMXDPRebound) {
+		return res, nil
+	}
+	return res, err
+}
+
+func (s *Syncer) sync(ctx context.Context, siteID int64, base string) (gscsync.Result, error) {
+	var res gscsync.Result
 	every := s.RefreshAfter
 	if every <= 0 {
 		every = DefaultRefreshAfter
@@ -82,32 +104,37 @@ func (s *Syncer) SyncSite(ctx context.Context, site store.Site) (gscsync.Result,
 		budget = DefaultMaxRequests
 	}
 	now := s.now()
-	last, err := s.Store.LastFetched(ctx, site.ID, "mxdp", "fetch")
+	last, err := s.Store.LastFetched(ctx, siteID, "mxdp", "fetch")
 	if err != nil {
 		return res, err
 	}
 	if last > now.Add(-every).Unix() {
 		return res, nil
 	}
-	token, err := s.Tokens.MXDPToken(site.ID)
+	token, err := s.Tokens.MXDPToken(siteID, base)
 	if err != nil {
+		// The token may already belong to a new address the site is
+		// being bound to: then this run is moot rather than failed.
+		if cur, serr := s.Store.Site(ctx, siteID); serr == nil && cur.MXDPBase != base {
+			return res, store.ErrMXDPRebound
+		}
 		return res, err
 	}
-	c := &mxdp.Client{HTTP: s.HTTP, Base: site.MXDPBase, Token: token, Limiter: s.Limiter}
+	c := &mxdp.Client{HTTP: s.HTTP, Base: base, Token: token, Limiter: s.Limiter}
 
 	m, err := c.Manifest(ctx)
 	res.Requests++
 	if err != nil {
 		return res, fmt.Errorf("MXDP manifest: %w", err)
 	}
-	if err := s.Store.SaveMXDPProduct(ctx, Snapshot(site.ID, m, now.Unix())); err != nil {
+	if err := s.Store.SaveMXDPProduct(ctx, base, Snapshot(siteID, m, now.Unix())); err != nil {
 		return res, err
 	}
 	size := PageSize
 	if s.pageSize > 0 {
 		size = s.pageSize
 	}
-	r := &run{s: s, c: c, site: site, loc: m.Location(), at: now.Unix(), budget: budget - 1, size: size}
+	r := &run{s: s, c: c, siteID: siteID, base: base, loc: m.Location(), at: now.Unix(), budget: budget - 1, size: size}
 	for _, name := range mxdp.Resources {
 		if !m.Has(name) {
 			continue
@@ -122,7 +149,7 @@ func (s *Syncer) SyncSite(ctx context.Context, site store.Site) (gscsync.Result,
 		}
 	}
 	if res.Remaining == 0 {
-		if err := s.Store.MarkMXDPFetched(ctx, site.ID, now.Unix()); err != nil {
+		if err := s.Store.MarkMXDPFetched(ctx, siteID, base, now.Unix()); err != nil {
 			return res, err
 		}
 	}
@@ -147,7 +174,8 @@ func Snapshot(siteID int64, m mxdp.Manifest, fetchedAt int64) store.MXDPProduct 
 type run struct {
 	s      *Syncer
 	c      *mxdp.Client
-	site   store.Site
+	siteID int64
+	base   string // the address read; every write checks it is still bound
 	loc    *time.Location
 	at     int64
 	budget int
@@ -158,7 +186,7 @@ type run struct {
 // whether the resource is caught up and how many requests it made. An
 // invalid cursor is dropped once and the resource read from the start.
 func (r *run) pull(ctx context.Context, name string) (done bool, requests int, err error) {
-	cursor, err := r.s.Store.MXDPCursor(ctx, r.site.ID, name)
+	cursor, err := r.s.Store.MXDPCursor(ctx, r.siteID, name)
 	if err != nil {
 		return false, 0, err
 	}
@@ -175,7 +203,7 @@ func (r *run) pull(ctx context.Context, name string) (done bool, requests int, e
 		more, next, err := r.page(ctx, name, cursor)
 		if errors.Is(err, mxdp.ErrInvalidCursor) && !restarted {
 			restarted = true
-			if err := r.s.Store.DeleteMXDPCursor(ctx, r.site.ID, name); err != nil {
+			if err := r.s.Store.DeleteMXDPCursor(ctx, r.siteID, name); err != nil {
 				return false, requests, err
 			}
 			cursor = ""
@@ -194,20 +222,20 @@ func (r *run) pull(ctx context.Context, name string) (done bool, requests int, e
 // page fetches and stores one page (with its next cursor).
 func (r *run) page(ctx context.Context, name, cursor string) (more bool, next string, err error) {
 	p := mxdp.Params{Limit: r.size, Cursor: cursor}
-	st, id := r.s.Store, r.site.ID
+	st, id, base := r.s.Store, r.siteID, r.base
 	switch name {
 	case mxdp.ResourcePeople:
 		pg, err := r.c.People(ctx, p)
 		if err != nil {
 			return false, "", err
 		}
-		return pg.HasMore, pg.NextCursor, st.PutMXDPPeople(ctx, id, people(pg.Items, r.loc), pg.NextCursor, r.at)
+		return pg.HasMore, pg.NextCursor, st.PutMXDPPeople(ctx, id, base, people(pg.Items, r.loc), pg.NextCursor, r.at)
 	case mxdp.ResourceEvents:
 		pg, err := r.c.Events(ctx, p)
 		if err != nil {
 			return false, "", err
 		}
-		return pg.HasMore, pg.NextCursor, st.PutMXDPEvents(ctx, id, events(pg.Items, r.loc), pg.NextCursor, r.at)
+		return pg.HasMore, pg.NextCursor, st.PutMXDPEvents(ctx, id, base, events(pg.Items, r.loc), pg.NextCursor, r.at)
 	case mxdp.ResourceErrors:
 		pg, err := r.c.Errors(ctx, p)
 		if err != nil {
@@ -217,7 +245,7 @@ func (r *run) page(ctx context.Context, name, cursor string) (more bool, next st
 		if err != nil {
 			return false, "", err
 		}
-		return pg.HasMore, pg.NextCursor, st.PutMXDPErrors(ctx, id, rows, pg.NextCursor, r.at)
+		return pg.HasMore, pg.NextCursor, st.PutMXDPErrors(ctx, id, base, rows, pg.NextCursor, r.at)
 	case mxdp.ResourceRequests:
 		pg, err := r.c.Requests(ctx, p)
 		if err != nil {
@@ -227,7 +255,7 @@ func (r *run) page(ctx context.Context, name, cursor string) (more bool, next st
 		if err != nil {
 			return false, "", err
 		}
-		return pg.HasMore, pg.NextCursor, st.PutMXDPRequests(ctx, id, rows, pg.NextCursor, r.at)
+		return pg.HasMore, pg.NextCursor, st.PutMXDPRequests(ctx, id, base, rows, pg.NextCursor, r.at)
 	case mxdp.ResourceAI:
 		pg, err := r.c.AI(ctx, p)
 		if err != nil {
@@ -237,7 +265,7 @@ func (r *run) page(ctx context.Context, name, cursor string) (more bool, next st
 		if err != nil {
 			return false, "", err
 		}
-		return pg.HasMore, pg.NextCursor, st.PutMXDPAI(ctx, id, rows, pg.NextCursor, r.at)
+		return pg.HasMore, pg.NextCursor, st.PutMXDPAI(ctx, id, base, rows, pg.NextCursor, r.at)
 	}
 	return false, "", fmt.Errorf("unknown resource %q", name)
 }
