@@ -11,10 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/sitemoment/sitemoment-desktop/internal/mxdp"
+	"github.com/sitemoment/sitemoment-desktop/internal/redact"
 	"github.com/sitemoment/sitemoment-desktop/internal/store"
 )
 
@@ -51,113 +50,15 @@ type ProductErrorSample struct {
 // by their route template when there is one.
 const bodyCap = 500
 
-var (
-	emailPattern = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}`)
-	// phonePattern is a candidate phone number: digit groups joined by
-	// single spaces or dashes, every group after the first at least 3
-	// digits long (so dates and times like 2026-11-20 12:30 do not match).
-	// maskPhones keeps only candidates of 7+ digits that stand alone.
-	phonePattern = regexp.MustCompile(`\+?\d+(?:[ \-]\d{3,})*`)
-)
-
-// scrub masks e-mail addresses and phone-like numbers in s and caps it at
-// n runes.
-func scrub(s string, n int) string {
-	return truncateRunes(maskPhones(emailPattern.ReplaceAllString(s, "[邮箱已隐去]")), n)
-}
-
-// scrubStack masks e-mail addresses in a stack trace and caps it at n
-// runes. The phone rule is left out: in stacks, runs of 7+ digits are
-// column numbers of minified scripts (app.js:1:1234567), goroutine ids and
-// the like, which the analysis needs, while phone numbers hardly occur.
-func scrubStack(s string, n int) string {
-	return truncateRunes(emailPattern.ReplaceAllString(s, "[邮箱已隐去]"), n)
-}
-
-// maskPhones replaces runs of 7 or more digits (an optional leading "+",
-// single spaces or dashes between groups) with [号码已隐去]. A run glued to
-// a letter, digit, "_", "." or "-word" on either side is part of something
-// else (an id, a hex string, a decimal, a duration like 1500000ms) and is
-// kept, and so is an 8-digit run that is a valid date (20261120). Shorter
-// numbers (line numbers, status codes, short ids, durations) never match.
-func maskPhones(s string) string {
-	idx := phonePattern.FindAllStringIndex(s, -1)
-	if idx == nil {
-		return s
-	}
-	var b strings.Builder
-	last := 0
-	for _, m := range idx {
-		start, end := m[0], m[1]
-		run := s[start:end]
-		digits := 0
-		for _, r := range run {
-			if r >= '0' && r <= '9' {
-				digits++
-			}
-		}
-		if digits < 7 || glued(s, start, end) || isDateDigits(run) {
-			continue
-		}
-		b.WriteString(s[last:start])
-		b.WriteString("[号码已隐去]")
-		last = end
-	}
-	if last == 0 {
-		return s
-	}
-	b.WriteString(s[last:])
-	return b.String()
-}
-
-func wordByte(c byte) bool {
-	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_'
-}
-
-// glued reports whether s[start:end] is attached to a surrounding token.
-func glued(s string, start, end int) bool {
-	if start > 0 {
-		c := s[start-1]
-		if wordByte(c) || c == '.' || c == '+' {
-			return true
-		}
-		if c == '-' && start > 1 && wordByte(s[start-2]) {
-			return true
-		}
-	}
-	if end < len(s) {
-		c := s[end]
-		if wordByte(c) {
-			return true
-		}
-		if (c == '.' || c == ',') && end+1 < len(s) && s[end+1] >= '0' && s[end+1] <= '9' {
-			return true
-		}
-	}
-	return false
-}
-
-// isDateDigits reports whether run is exactly 8 digits forming a valid
-// day YYYYMMDD of 1970–2099 (MXDP day numbers, dates in messages).
-func isDateDigits(run string) bool {
-	if len(run) != 8 || strings.ContainsAny(run, "+ -") {
-		return false
-	}
-	t, err := time.Parse("20060102", run)
-	return err == nil && t.Year() >= 1970 && t.Year() <= 2099
-}
+func scrub(s string, n int) string      { return redact.Text(s, n) }
+func scrubStack(s string, n int) string { return redact.Stack(s, n) }
+func maskPhones(s string) string        { return redact.Phones(s) }
 
 // samplePath is what the model gets of an error sample's request: the
 // route template of the sample or its group when there is one; otherwise
 // the concrete path without query string or fragment, scrubbed.
-func samplePath(route, groupRoute, path string) (outRoute, outPath string) {
-	if r := orDefault(route, groupRoute); r != "" {
-		return scrub(r, 200), ""
-	}
-	if i := strings.IndexAny(path, "?#"); i >= 0 {
-		path = path[:i]
-	}
-	return "", scrub(path, 200)
+func samplePath(route, groupRoute, path string) (string, string) {
+	return redact.SamplePath(route, groupRoute, path)
 }
 
 // personMask masks, in event titles and bodies, the display names and
@@ -215,15 +116,7 @@ func personMask(ctx context.Context, env *Env, siteID int64, personIDs []string)
 // maskable reports whether personMask masks v: short ASCII values ("Li",
 // "Al") would mangle ordinary words, so ASCII needs 3 runes; a value with
 // non-ASCII letters (a two-character Chinese name like 王伟) needs 2.
-func maskable(v string) bool {
-	n := utf8.RuneCountInString(v)
-	for _, r := range v {
-		if r >= utf8.RuneSelf && unicode.IsLetter(r) {
-			return n >= 2
-		}
-	}
-	return n >= 3
-}
+func maskable(v string) bool { return redact.Maskable(v) }
 
 const productDays = `"days":{"type":"integer","description":"最近多少天（以本机产品数据最新的一天为准），1–400，默认 28；同时给出前一个同样长度的周期用来对比"}`
 
