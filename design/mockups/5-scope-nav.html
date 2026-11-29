@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>SiteMoment · 导航和数据范围 mockup（2026-11-29）</title>
+<style>
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --chrome: #080a0f; --surface-0: #0b0e14; --surface-1: #11151d; --surface-2: #1a1f2a;
+  --text-1: #e6e9ef; --text-2: #aab1bf; --text-3: #6d7586;
+  --line: #1f2531; --grid: #1c222d; --accent: #8b6cf0;
+  --s1: #1399b0; --s2: #8b6cf0; --s3: #d29922; --s4: #3fb950; --s5: #e8618c;
+  --good: #3fb950; --warn: #d29922; --bad: #f85149;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 32px; background: #05070a; color: var(--text-1); font: 12.5px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+.mono, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+h1 { font-size: 18px; margin: 0 0 4px; }
+.lead { color: var(--text-2); margin: 0 0 28px; max-width: 980px; }
+.frame-title { display: flex; align-items: baseline; gap: 12px; margin: 36px 0 10px; }
+.frame-title b { font-size: 15px; }
+.frame-title span { color: var(--text-3); }
+.note { color: var(--text-2); margin: 8px 0 0; max-width: 1280px; }
+.note b { color: var(--accent); }
+
+/* window */
+.win { width: 1280px; height: 760px; border: 1px solid #2a3140; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; background: var(--surface-0); position: relative; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+.tb { height: 34px; flex: none; display: flex; align-items: center; background: var(--chrome); border-bottom: 1px solid var(--line); padding: 0 10px; gap: 8px; }
+.dots { display: flex; gap: 7px; width: 70px; } .dots i { width: 11px; height: 11px; border-radius: 50%; background: #3a3f4a; }
+.dots i:nth-child(1){background:#f25f58}.dots i:nth-child(2){background:#fbbe2e}.dots i:nth-child(3){background:#38c84a}
+.tb .cmd { margin: 0 auto; font-family: var(--mono); font-size: 11px; color: var(--text-3); border: 1px solid var(--line); border-radius: 5px; padding: 2px 10px; background: var(--surface-1); min-width: 320px; text-align: center; }
+.tb .right { display: flex; gap: 6px; }
+.tbtn { font-size: 11px; color: var(--text-2); border: 1px solid var(--line); border-radius: 5px; padding: 1px 8px; background: var(--surface-1); }
+.tbtn.on { color: var(--accent); border-color: var(--accent); }
+.tbtn .badge { color: var(--warn); }
+.body { flex: 1; display: flex; min-height: 0; }
+.status { height: 24px; flex: none; display: flex; align-items: center; gap: 18px; padding: 0 12px; background: #0e2a33; color: var(--text-2); font-size: 11px; }
+.status .grow { flex: 1; }
+
+/* side */
+.side { width: 232px; flex: none; border-right: 1px solid var(--line); display: flex; flex-direction: column; background: var(--surface-0); }
+.scope { margin: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-1); display: flex; gap: 10px; align-items: center; position: relative; }
+.scope.open { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(139,108,240,.25); }
+.fav { flex: none; width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; font-weight: 700; font-size: 11px; background: #0f3640; color: #5fd0e2; }
+.fav.multi { background: #2a2250; color: #b9a6ff; }
+.scope .t { flex: 1; min-width: 0; line-height: 1.3; }
+.scope .t b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scope .t small { color: var(--text-3); font-size: 11px; }
+.scope .caret { color: var(--text-3); }
+.kbd { font-family: var(--mono); font-size: 10px; color: var(--text-3); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.navlabel { font-size: 10.5px; letter-spacing: .08em; color: var(--text-3); padding: 6px 18px 4px; font-weight: 600; }
+.nav { display: grid; gap: 2px; padding: 0 8px; }
+.nav a { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 8px; border-radius: 6px; color: var(--text-2); }
+.nav a .i { width: 18px; text-align: center; font-size: 14px; }
+.nav a .c { margin-left: auto; font-family: var(--mono); font-size: 10.5px; color: var(--text-3); }
+.nav a .c.bad { color: var(--bad); } .nav a .c.warn { color: var(--warn); }
+.nav a.on { background: var(--surface-2); color: var(--text-1); box-shadow: inset 2px 0 0 var(--accent); }
+.nav a.dim { opacity: .45; }
+.side .grow { flex: 1; }
+.global { border-top: 1px solid var(--line); padding: 8px; display: grid; gap: 2px; }
+.acct { display: flex; gap: 8px; align-items: center; padding: 8px 8px 4px; }
+.av { width: 26px; height: 26px; border-radius: 6px; background: var(--surface-2); color: var(--accent); display: grid; place-items: center; font-weight: 700; }
+.acct small { display: block; color: var(--text-3); font-size: 11px; line-height: 1.2; }
+
+/* main */
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.toolbar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); color: var(--text-2); }
+.toolbar .grow { flex: 1; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg span { padding: 2px 10px; color: var(--text-3); font-size: 11.5px; } .seg span.on { background: var(--surface-2); color: var(--text-1); }
+.btn { border: 1px solid var(--line); background: var(--surface-1); border-radius: 6px; padding: 3px 10px; color: var(--text-1); font-size: 12px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.danger { color: var(--bad); border-color: #5a2a2a; }
+.content { flex: 1; overflow: hidden; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.kpi { padding: 10px 12px; border-right: 1px solid var(--line); background: var(--surface-1); }
+.kpi:last-child { border-right: 0; }
+.kpi .l { display: flex; justify-content: space-between; color: var(--text-3); font-size: 11px; }
+.kpi .v { font-family: var(--mono); font-size: 22px; margin: 2px 0; }
+.up { color: var(--good); font-family: var(--mono); font-size: 11px; } .down { color: var(--bad); font-family: var(--mono); font-size: 11px; }
+.panel { border: 1px solid var(--line); border-radius: 8px; background: var(--surface-1); padding: 10px 12px; }
+.panel h3 { margin: 0 0 2px; font-size: 12.5px; } .panel .sub { color: var(--text-3); font-size: 11px; }
+.row2 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px; min-height: 0; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th { text-align: left; color: var(--text-3); font-weight: 500; font-size: 11px; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+td { padding: 5px 6px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+td.n, th.n { text-align: right; font-family: var(--mono); }
+.chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-2); }
+.chip i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
+.empty { color: var(--text-3); }
+.st-good { color: var(--good); } .st-warn { color: var(--warn); } .st-bad { color: var(--bad); }
+
+/* agent */
+.agent { width: 300px; flex: none; border-left: 1px solid var(--line); background: var(--surface-0); display: flex; flex-direction: column; }
+.agent .h { display: flex; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid var(--line); font-weight: 600; font-size: 11px; letter-spacing: .06em; }
+.agent .h span { color: var(--text-3); font-weight: 400; letter-spacing: 0; }
+.agent .b { flex: 1; padding: 12px; color: var(--text-3); }
+.agent .f { margin: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 10px; color: var(--text-3); }
+.agent .f .scopetag { display: inline-block; margin-top: 8px; font-size: 11px; color: var(--text-2); border: 1px solid var(--line); border-radius: 5px; padding: 0 6px; }
+
+/* dropdown */
+.dd { position: absolute; left: 10px; top: 94px; width: 300px; background: var(--surface-1); border: 1px solid #343c4d; border-radius: 10px; box-shadow: 0 18px 50px rgba(0,0,0,.6); z-index: 5; overflow: hidden; }
+.dd .search { margin: 10px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--text-3); background: var(--surface-0); display: flex; justify-content: space-between; }
+.dd .sec { border-top: 1px solid var(--line); padding: 4px 0; }
+.dd .it { display: flex; align-items: center; gap: 9px; padding: 6px 12px; }
+.dd .it.hi { background: var(--surface-2); }
+.cb { width: 14px; height: 14px; border: 1px solid #485064; border-radius: 3px; display: grid; place-items: center; font-size: 10px; flex: none; }
+.cb.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.dd .it .h { flex: 1; } .dd .it .s { font-family: var(--mono); font-size: 11px; }
+.dd .foot { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--surface-0); }
+.dd .foot2 { display: flex; justify-content: space-between; padding: 8px 12px; border-top: 1px solid var(--line); color: var(--text-2); }
+.callout { position: absolute; background: #2a2250; color: #ddd3ff; border: 1px solid var(--accent); border-radius: 6px; padding: 4px 8px; font-size: 11px; z-index: 6; max-width: 230px; }
+.callout::before { content: attr(data-n); display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 10px; margin-right: 6px; font-weight: 700; }
+.dimmed::after { content: ""; position: absolute; inset: 34px 0 24px 232px; background: rgba(5,7,10,.45); z-index: 4; }
+
+/* settings */
+.settings { flex: 1; display: flex; min-height: 0; }
+.setnav { width: 200px; border-right: 1px solid var(--line); padding: 14px 8px; display: grid; align-content: start; gap: 2px; background: var(--surface-0); }
+.setnav a { padding: 5px 10px; border-radius: 6px; color: var(--text-2); }
+.setnav a.on { background: var(--surface-2); color: var(--text-1); box-shadow: inset 2px 0 0 var(--accent); }
+.setmain { flex: 1; padding: 18px 24px; display: grid; align-content: start; gap: 12px; overflow: hidden; }
+.sethead { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.sethead b { font-size: 14px; } .sethead .grow { flex: 1; }
+.src { display: grid; grid-template-columns: 130px 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--grid); }
+.src:last-child { border-bottom: 0; }
+.src .k { color: var(--text-3); }
+.src .acts { display: flex; gap: 6px; }
+.toggle { width: 30px; height: 17px; border-radius: 9px; background: var(--accent); position: relative; display: inline-block; vertical-align: middle; }
+.toggle::after { content: ""; position: absolute; right: 2px; top: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff; }
+.toggle.off { background: #39404f; } .toggle.off::after { right: auto; left: 2px; }
+</style>
+</head>
+<body>
+<h1>导航和数据范围 · 示意图</h1>
+<p class="lead">配合 <span class="mono">docs/plans/2026-11-29-navigation-and-scope.md</span>。核心：<b>左上角先选范围（一个站点 / 几个站点 / 全部站点），下面的菜单都跟着它</b>；全局设置挪到标题栏 ⚙；每个站点自己的设置（数据源绑定、仓库、删除）在「站点设置」。数字是示意，不是真实数据。</p>
+
+<!-- ===================== 1. single site ===================== -->
+<div class="frame-title"><b>① 单个站点 · 搜索 › Google</b><span>日常用法：范围是 heartie.net，菜单里每一页都是这个站点的数据</span></div>
+<div class="win">
+  <div class="tb"><div class="dots"><i></i><i></i><i></i></div><div class="cmd">SiteMoment · heartie.net · 搜索</div>
+    <div class="right"><span class="tbtn">🔔 <span class="badge">2</span></span><span class="tbtn">⚙ 设置</span><span class="tbtn on">Agent ◨</span></div></div>
+  <div class="body">
+    <aside class="side">
+      <div class="scope"><span class="fav">H</span><span class="t"><b>heartie.net</b><small><span class="st-good">●90</span> · 已同步 01:35</small></span><span class="kbd">⌘K</span><span class="caret">▾</span></div>
+      <div class="nav">
+        <a><span class="i">◧</span>概览</a>
+        <a class="on"><span class="i">⌖</span>搜索</a>
+        <a><span class="i">◔</span>流量</a>
+        <a><span class="i">◈</span>产品</a>
+        <a><span class="i">⌕</span>关键词</a>
+        <a><span class="i">✚</span>体检<span class="c warn">P1 1</span></a>
+        <a><span class="i">☑</span>任务<span class="c">2</span></a>
+        <a><span class="i">▤</span>报告</a>
+        <a><span class="i">⚙</span>站点设置</a>
+      </div>
+      <div class="grow"></div>
+      <div class="global">
+        <div class="nav" style="padding:0"><a><span class="i">⧉</span>采集器<span class="c">0/200</span></a></div>
+        <div class="acct"><span class="av">A</span><span>allentatakai<small>free · 额度 11.61 / 200</small></span></div>
+      </div>
+    </aside>
+    <main class="main">
+      <div class="toolbar"><div class="seg"><span class="on">Google</span><span>Bing</span></div><span class="mono">sc-domain:heartie.net</span><span class="grow"></span><div class="seg"><span>7d</span><span class="on">28d</span><span>90d</span></div><span class="btn">立即同步</span></div>
+      <div class="content">
+        <div class="kpis">
+          <div class="kpi"><div class="l">点击<span>GSC</span></div><div class="v">222</div><span class="up">↑ 1607.7%</span></div>
+          <div class="kpi"><div class="l">展示<span>GSC</span></div><div class="v">13.9K</div><span class="up">↑ 1826.6%</span></div>
+          <div class="kpi"><div class="l">CTR<span>GSC</span></div><div class="v">1.59%</div><span class="down">↓ 0.20 pt</span></div>
+          <div class="kpi"><div class="l">平均排名<span>GSC</span></div><div class="v">12.0</div><span class="down">↓ 4.3</span></div>
+        </div>
+        <div class="panel"><h3>每日点击 · 本期与上期</h3><div class="sub">2026-11-01 至 11-28，对比 10-04 至 10-31</div>
+          <svg width="100%" height="150" viewBox="0 0 700 150" preserveAspectRatio="none"><g stroke="#1c222d"><line x1="0" y1="30" x2="700" y2="30"/><line x1="0" y1="75" x2="700" y2="75"/><line x1="0" y1="120" x2="700" y2="120"/></g>
+            <polyline fill="none" stroke="#8b6cf0" stroke-dasharray="4 4" stroke-width="1.5" points="0,140 50,138 100,141 150,137 200,139 250,138 300,140 350,136 400,139 450,138 500,140 550,137 600,139 650,138 700,139"/>
+            <polyline fill="none" stroke="#1399b0" stroke-width="2" points="0,132 50,128 100,138 150,126 200,131 250,120 300,110 350,118 400,104 450,124 500,96 550,60 600,40 650,52 700,24"/></svg></div>
+        <div class="row2">
+          <div class="panel"><h3>查询词</h3><table><tr><th>查询词</th><th class="n">点击</th><th class="n">展示</th><th class="n">排名</th></tr>
+            <tr><td>heartie</td><td class="n">17</td><td class="n">273</td><td class="n">1.6</td></tr><tr><td>roleplay story ideas</td><td class="n">3</td><td class="n">11</td><td class="n">10.0</td></tr><tr><td>character conversation</td><td class="n">2</td><td class="n">2</td><td class="n">26.0</td></tr></table></div>
+          <div class="panel"><h3>页面</h3><table><tr><th>页面</th><th class="n">点击</th><th class="n">排名</th></tr>
+            <tr><td>/</td><td class="n">61</td><td class="n">3.2</td></tr><tr><td>/blog/ai-chat-apps…</td><td class="n">22</td><td class="n">9.8</td></tr><tr><td>/characters/mr-darcy</td><td class="n">9</td><td class="n">14.1</td></tr></table></div>
+        </div>
+      </div>
+    </main>
+    <aside class="agent"><div class="h">SEO AGENT <span>SiteMoment 托管</span></div><div class="b">问 Agent 关于 heartie.net 的问题…</div><div class="f">问 Agent：比如「这周哪些页面掉得最厉害？」<br><span class="scopetag">范围：heartie.net（跟随左侧）</span></div></aside>
+  </div>
+  <div class="status"><span>● 已同步 01:35</span><span>heartie.net：GSC 已完成 · GA4 已完成 · Bing 已完成 · 产品数据 已完成</span><span class="grow"></span><span>vdev</span></div>
+  <div class="callout" data-n="1" style="left:290px;top:250px;max-width:340px">← 左上角范围选择器：在菜单上方，下面的菜单都跟着它</div>
+  <div class="callout" data-n="2" style="left:290px;top:610px;max-width:420px">← 站点设置（菜单最后一项）：这个站点的数据源、仓库、删除</div>
+  <div class="callout" data-n="3" style="left:290px;top:652px;max-width:420px">← 全局区：采集器、账号（不随站点变）</div>
+  <div class="callout" data-n="4" style="left:1040px;top:300px">↑ 全局设置在标题栏 ⚙</div>
+</div>
+<p class="note">和现在比：<b>菜单下面不再有站点列表</b>；「全部站点」不再是菜单项（变成范围选择器里的一个选项）；「设置」「采集器」不再和概览、搜索并排。</p>
+
+<!-- ===================== 2. picker open ===================== -->
+<div class="frame-title"><b>② 打开范围选择器（⌘K）</b><span>点站点名 = 只看这一个；勾方框 = 多选比较；可以存成分组</span></div>
+<div class="win dimmed">
+  <div class="tb"><div class="dots"><i></i><i></i><i></i></div><div class="cmd">SiteMoment · heartie.net · 搜索</div>
+    <div class="right"><span class="tbtn">🔔 <span class="badge">2</span></span><span class="tbtn">⚙ 设置</span><span class="tbtn on">Agent ◨</span></div></div>
+  <div class="body">
+    <aside class="side">
+      <div class="scope open"><span class="fav">H</span><span class="t"><b>heartie.net</b><small><span class="st-good">●90</span> · 已同步 01:35</small></span><span class="kbd">⌘K</span><span class="caret">▴</span></div>
+      <div class="nav">
+        <a><span class="i">◧</span>概览</a><a class="on"><span class="i">⌖</span>搜索</a><a><span class="i">◔</span>流量</a><a><span class="i">◈</span>产品</a><a><span class="i">⌕</span>关键词</a><a><span class="i">✚</span>体检</a><a><span class="i">☑</span>任务</a><a><span class="i">▤</span>报告</a><a><span class="i">⚙</span>站点设置</a>
+      </div>
+      <div class="grow"></div>
+      <div class="global"><div class="nav" style="padding:0"><a><span class="i">⧉</span>采集器</a></div><div class="acct"><span class="av">A</span><span>allentatakai<small>free · 11.61 / 200</small></span></div></div>
+    </aside>
+    <main class="main"><div class="toolbar"><div class="seg"><span class="on">Google</span><span>Bing</span></div><span class="grow"></span></div><div class="content"><div class="kpis"><div class="kpi"><div class="l">点击</div><div class="v">222</div></div><div class="kpi"><div class="l">展示</div><div class="v">13.9K</div></div><div class="kpi"><div class="l">CTR</div><div class="v">1.59%</div></div><div class="kpi"><div class="l">平均排名</div><div class="v">12.0</div></div></div></div></main>
+    <aside class="agent"><div class="h">SEO AGENT <span>SiteMoment 托管</span></div><div class="b"></div></aside>
+  </div>
+  <div class="status"><span>● 已同步 01:35</span><span class="grow"></span><span>vdev</span></div>
+  <div class="dd" style="top:86px">
+    <div class="search"><span>🔍 搜索站点…</span><span class="kbd">esc</span></div>
+    <div class="sec">
+      <div class="it"><span style="width:14px">▦</span><span class="h">全部站点</span><span class="s" style="color:var(--text-3)">6</span></div>
+      <div class="it"><span style="width:14px">★</span><span class="h">我的产品站 <span style="color:var(--text-3)">· 分组</span></span><span class="s" style="color:var(--text-3)">3</span></div>
+    </div>
+    <div class="sec">
+      <div class="it hi"><span class="cb on">✓</span><span class="fav" style="width:20px;height:20px">H</span><span class="h">heartie.net</span><span class="s st-good">●90</span></div>
+      <div class="it"><span class="cb on">✓</span><span class="fav" style="width:20px;height:20px;background:#2a2a3a;color:#c9c9e8">K</span><span class="h">kition.ai</span><span class="s st-good">●90</span></div>
+      <div class="it"><span class="cb on">✓</span><span class="fav" style="width:20px;height:20px;background:#3a2f17;color:#f1c56b">T</span><span class="h">thumbnailsnap.com</span><span class="s st-good">●84</span></div>
+      <div class="it"><span class="cb"></span><span class="fav" style="width:20px;height:20px;background:#1f3322;color:#7fd88b">C</span><span class="h">craftsail.com</span><span class="s st-bad">■ 失败</span></div>
+      <div class="it"><span class="cb"></span><span class="fav" style="width:20px;height:20px;background:#3a1f2a;color:#f191b0">J</span><span class="h">jetformat.com</span><span class="s st-warn">▲ 未绑定</span></div>
+      <div class="it"><span class="cb"></span><span class="fav" style="width:20px;height:20px">T</span><span class="h">toolkitmate.com</span><span class="s st-good">●77</span></div>
+    </div>
+    <div class="foot"><span class="btn primary">已选 3 个 · 查看</span><span class="btn">存为分组</span></div>
+    <div class="foot2"><span>＋ 添加站点</span><span>⚙ 管理站点</span></div>
+  </div>
+  <div class="callout" data-n="1" style="left:322px;top:212px">点站点名：直接切到这一个站点（停在当前页面）</div>
+  <div class="callout" data-n="2" style="left:322px;top:300px">勾方框：多选，底部出现「已选 N 个 · 查看」</div>
+  <div class="callout" data-n="3" style="left:322px;top:142px">分组：常用的组合一键选中</div>
+</div>
+<p class="note">键盘：↑↓ 选择、Enter 选中、空格勾选、Esc 关闭；⌘1…⌘9 直接切前 9 个站点。每个站点一行带健康分和同步状态（就是现在站点列表的信息）。</p>
+
+<!-- ===================== 3. multi-site ===================== -->
+<div class="frame-title"><b>③ 多个站点 · 搜索 › Google</b><span>同一个页面的多站形态：合计 + 按站点叠加的走势 + 站点对比 + 表格带站点列</span></div>
+<div class="win">
+  <div class="tb"><div class="dots"><i></i><i></i><i></i></div><div class="cmd">SiteMoment · 3 个站点 · 搜索</div>
+    <div class="right"><span class="tbtn">🔔 <span class="badge">2</span></span><span class="tbtn">⚙ 设置</span><span class="tbtn on">Agent ◨</span></div></div>
+  <div class="body">
+    <aside class="side">
+      <div class="scope"><span class="fav multi">3</span><span class="t"><b>3 个站点</b><small>heartie.net、kition.ai、thumbnailsnap.com</small></span><span class="caret">▾</span></div>
+      <div class="nav">
+        <a><span class="i">◧</span>概览</a><a class="on"><span class="i">⌖</span>搜索</a><a><span class="i">◔</span>流量</a><a><span class="i">◈</span>产品<span class="c">1</span></a><a><span class="i">⌕</span>关键词</a><a><span class="i">✚</span>体检<span class="c bad">P0 1</span></a><a><span class="i">☑</span>任务<span class="c">5</span></a><a><span class="i">▤</span>报告</a><a class="dim"><span class="i">⚙</span>站点设置</a>
+      </div>
+      <div class="grow"></div>
+      <div class="global"><div class="nav" style="padding:0"><a><span class="i">⧉</span>采集器<span class="c">0/200</span></a></div><div class="acct"><span class="av">A</span><span>allentatakai<small>free · 11.61 / 200</small></span></div></div>
+    </aside>
+    <main class="main">
+      <div class="toolbar"><div class="seg"><span class="on">Google</span><span>Bing</span></div><span>3 个站点 · 截至 2026-11-28</span><span class="grow"></span><div class="seg"><span>7d</span><span class="on">28d</span><span>90d</span></div><span class="btn">全部同步</span></div>
+      <div class="content">
+        <div class="kpis">
+          <div class="kpi"><div class="l">点击 · 合计<span>GSC</span></div><div class="v">1,486</div><span class="up">↑ 38.2%</span></div>
+          <div class="kpi"><div class="l">展示 · 合计<span>GSC</span></div><div class="v">96.4K</div><span class="up">↑ 22.9%</span></div>
+          <div class="kpi"><div class="l">CTR<span>按合计算</span></div><div class="v">1.54%</div><span class="up">↑ 0.17 pt</span></div>
+          <div class="kpi"><div class="l">平均排名<span>按展示加权</span></div><div class="v">14.6</div><span class="up">↑ 1.2</span></div>
+        </div>
+        <div class="row2">
+          <div class="panel"><h3>每日点击 · 按站点</h3><div class="sub">一站一条线（最多 8 条，其余合成「其他」）· <u>切换为合计</u></div>
+            <svg width="100%" height="150" viewBox="0 0 520 150" preserveAspectRatio="none"><g stroke="#1c222d"><line x1="0" y1="30" x2="520" y2="30"/><line x1="0" y1="75" x2="520" y2="75"/><line x1="0" y1="120" x2="520" y2="120"/></g>
+              <polyline fill="none" stroke="#d29922" stroke-width="2" points="0,60 40,55 80,62 120,50 160,58 200,48 240,52 280,44 320,50 360,40 400,46 440,38 480,42 520,36"/>
+              <polyline fill="none" stroke="#8b6cf0" stroke-width="2" points="0,96 40,100 80,92 120,98 160,90 200,94 240,86 280,92 320,84 360,88 400,80 440,86 480,78 520,82"/>
+              <polyline fill="none" stroke="#1399b0" stroke-width="2" points="0,138 40,136 80,139 120,134 160,136 200,130 240,126 280,128 320,118 360,112 400,100 440,90 480,84 520,72"/></svg>
+            <div class="legend"><span class="chip"><i style="background:#d29922"></i>thumbnailsnap.com 812</span><span class="chip"><i style="background:#8b6cf0"></i>kition.ai 452</span><span class="chip"><i style="background:#1399b0"></i>heartie.net 222</span></div></div>
+          <div class="panel"><h3>站点对比</h3><div class="sub">点一行进入这个站点的搜索页</div>
+            <table><tr><th>站点</th><th class="n">点击</th><th class="n">变化</th><th class="n">展示</th><th class="n">排名</th></tr>
+              <tr><td><span class="chip"><i style="background:#d29922"></i>thumbnailsnap.com</span></td><td class="n">812</td><td class="n up">+12%</td><td class="n">51.2K</td><td class="n">13.1</td></tr>
+              <tr><td><span class="chip"><i style="background:#8b6cf0"></i>kition.ai</span></td><td class="n">452</td><td class="n down">−8%</td><td class="n">31.3K</td><td class="n">17.9</td></tr>
+              <tr><td><span class="chip"><i style="background:#1399b0"></i>heartie.net</span></td><td class="n">222</td><td class="n up">+1608%</td><td class="n">13.9K</td><td class="n">12.0</td></tr>
+              <tr><td style="color:var(--text-3)">合计</td><td class="n">1,486</td><td class="n up">+38%</td><td class="n">96.4K</td><td class="n">14.6</td></tr></table></div>
+        </div>
+        <div class="panel"><h3>查询词 <span style="color:var(--text-3);font-weight:400">· 3 个站点合并，前 50</span> <span style="float:right" class="chip">站点筛选：<b style="color:var(--text-1)">全部 ▾</b></span></h3>
+          <table><tr><th>查询词</th><th>站点</th><th class="n">点击</th><th class="n">展示</th><th class="n">CTR</th><th class="n">排名</th></tr>
+            <tr><td>youtube thumbnail maker</td><td><span class="chip"><i style="background:#d29922"></i>thumbnailsnap.com</span></td><td class="n">203</td><td class="n">9,812</td><td class="n">2.07%</td><td class="n">8.4</td></tr>
+            <tr><td>ai image generator free</td><td><span class="chip"><i style="background:#8b6cf0"></i>kition.ai</span></td><td class="n">96</td><td class="n">12,077</td><td class="n">0.79%</td><td class="n">15.2</td></tr>
+            <tr><td>heartie</td><td><span class="chip"><i style="background:#1399b0"></i>heartie.net</span></td><td class="n">17</td><td class="n">273</td><td class="n">6.23%</td><td class="n">1.6</td></tr></table></div>
+      </div>
+    </main>
+    <aside class="agent"><div class="h">SEO AGENT <span>SiteMoment 托管</span></div><div class="b">跨站点会话：可以问「这 3 个站点里哪个掉得最多、为什么？」</div><div class="f">问 Agent…<br><span class="scopetag">范围：3 个站点（跟随左侧）</span></div></aside>
+  </div>
+  <div class="status"><span>● 3 个站点已同步</span><span>thumbnailsnap.com：GA4 回填中</span><span class="grow"></span><span>vdev</span></div>
+  <div class="callout" data-n="1" style="left:560px;top:40px">← 左上角：多站范围显示「3 个站点」</div>
+  <div class="callout" data-n="2" style="left:290px;top:660px">← 站点设置变灰：多站时点它会让你先选一个站点</div>
+</div>
+<p class="note">流量（GA4）同理；体检、任务、关键词是<b>合并列表 + 站点列</b>；概览在多站 / 全部站点范围下就是现在的「全部站点」并排表。所有站点每个数据源截止到同一天（页面写明），落后太多的站点标灰、不计入合计。</p>
+
+<!-- ===================== 4. site settings ===================== -->
+<div class="frame-title"><b>④ 站点设置</b><span>一个站点的东西集中在这：数据源绑定、AI 编程助手、危险操作</span></div>
+<div class="win">
+  <div class="tb"><div class="dots"><i></i><i></i><i></i></div><div class="cmd">SiteMoment · heartie.net · 站点设置</div>
+    <div class="right"><span class="tbtn">🔔 <span class="badge">2</span></span><span class="tbtn">⚙ 设置</span><span class="tbtn">Agent ◨</span></div></div>
+  <div class="body">
+    <aside class="side">
+      <div class="scope"><span class="fav">H</span><span class="t"><b>heartie.net</b><small><span class="st-good">●90</span> · 已同步 01:35</small></span><span class="caret">▾</span></div>
+      <div class="nav"><a><span class="i">◧</span>概览</a><a><span class="i">⌖</span>搜索</a><a><span class="i">◔</span>流量</a><a><span class="i">◈</span>产品</a><a><span class="i">⌕</span>关键词</a><a><span class="i">✚</span>体检</a><a><span class="i">☑</span>任务</a><a><span class="i">▤</span>报告</a><a class="on"><span class="i">⚙</span>站点设置</a></div>
+      <div class="grow"></div>
+      <div class="global"><div class="nav" style="padding:0"><a><span class="i">⧉</span>采集器</a></div><div class="acct"><span class="av">A</span><span>allentatakai<small>free · 11.61 / 200</small></span></div></div>
+    </aside>
+    <main class="main"><div class="content" style="gap:14px;padding:16px 20px">
+      <div class="panel"><h3>数据源</h3><div class="sub">绑定只在这里做；其他页面没绑时只放一个「去站点设置绑定」按钮</div>
+        <div class="src"><span class="k">Search Console</span><span class="mono">sc-domain:heartie.net · aallentatakai@gmail.com</span><span class="acts"><span class="btn">更换</span><span class="btn danger">解绑</span></span></div>
+        <div class="src"><span class="k">GA4</span><span class="mono">Heartie-Web · properties/563190022</span><span class="acts"><span class="btn">更换</span><span class="btn danger">解绑</span></span></div>
+        <div class="src"><span class="k">Bing</span><span class="mono">https://heartie.net/ · key …5590</span><span class="acts"><span class="btn">更换</span><span class="btn danger">解绑</span></span></div>
+        <div class="src"><span class="k">产品数据（MXDP）</span><span>Heartie · 版本 82ca1a4 <span class="mono" style="color:var(--text-3)">https://heartie.net/mxdp/v1 · 错误、接口、AI、用户和事件</span></span><span class="acts"><span class="btn">更换</span><span class="btn danger">解绑</span></span></div>
+      </div>
+      <div class="panel"><h3>AI 编程助手</h3><div class="sub">本地 Claude Code / Codex 能否读取这个站点的数据（总开关在全局设置）</div>
+        <div class="src"><span class="k">允许读取</span><span><span class="toggle"></span></span><span></span></div>
+        <div class="src"><span class="k">关联代码仓库</span><span class="mono">~/code/my/github/heartalkai/heartiex</span><span class="acts"><span class="btn">选择文件夹</span><span class="btn">写 .sitemoment 到仓库</span></span></div>
+      </div>
+      <div class="panel"><h3>体检</h3><div class="src"><span class="k">每天体检</span><span class="mono">08:00 · 最多 300 页</span><span class="acts"><span class="btn">立即体检</span></span></div></div>
+      <div class="panel" style="border-color:#4a2626"><h3 class="st-bad">危险操作</h3><div class="src"><span class="k">删除这个站点</span><span style="color:var(--text-3)">删除本机上这个站点的全部同步数据、关键词、会话、体检、任务和报告</span><span class="acts"><span class="btn danger">删除站点…</span></span></div></div>
+    </div></main>
+  </div>
+  <div class="status"><span>● 已同步 01:35</span><span class="grow"></span><span>vdev</span></div>
+</div>
+
+<!-- ===================== 5. global settings ===================== -->
+<div class="frame-title"><b>⑤ 全局设置（标题栏 ⚙）</b><span>全屏，左侧分类；「完成」或 Esc 回到之前的页面和范围</span></div>
+<div class="win">
+  <div class="tb"><div class="dots"><i></i><i></i><i></i></div><div class="cmd">SiteMoment · 设置</div>
+    <div class="right"><span class="tbtn">🔔 <span class="badge">2</span></span><span class="tbtn on">⚙ 设置</span><span class="tbtn">Agent ◨</span></div></div>
+  <div class="sethead"><b>设置</b><span style="color:var(--text-3)">对所有站点生效</span><span class="grow"></span><span class="btn primary">完成</span></div>
+  <div class="settings">
+    <nav class="setnav">
+      <a>账号</a><a class="on">数据源账号</a><a>站点</a><a>AI 模型</a><a>AI 编程助手</a><a>同步</a><a>通知</a><a>网络</a><a>软件更新</a><a>隐私与数据</a>
+    </nav>
+    <div class="setmain">
+      <div class="panel"><h3>Google 账号</h3><div class="sub">只管账号；绑定到哪个站点在各站点的「站点设置」里选</div>
+        <div class="src"><span class="k">已连接</span><span><span class="mono">aallentatakai@gmail.com</span> · 被 2 个站点使用：heartie.net、kition.ai</span><span class="acts"><span class="btn danger">断开…</span></span></div>
+        <div class="src"><span class="k"></span><span></span><span class="acts"><span class="btn">＋ 连接 Google 账号</span></span></div></div>
+      <div class="panel"><h3>Bing Webmaster</h3>
+        <div class="src"><span class="k">已添加</span><span><span class="mono">key …5590</span> · 被 1 个站点使用：heartie.net</span><span class="acts"><span class="btn danger">删除…</span></span></div>
+        <div class="src"><span class="k"></span><span class="mono" style="color:var(--text-3)">粘贴 Bing Webmaster API key</span><span class="acts"><span class="btn">添加</span></span></div></div>
+      <p class="empty">其他分类：账号（SiteMoment 登录、套餐、额度）· 站点（添加、删除、排序、分组）· AI 模型 · AI 编程助手（总开关、写操作开关、安装命令、调用记录）· 同步（暂停、进度表）· 通知 · 网络代理 · 软件更新 · 隐私与数据。</p>
+    </div>
+  </div>
+  <div class="status"><span>● 已同步 01:35</span><span class="grow"></span><span>vdev</span></div>
+</div>
+</body>
+</html>
