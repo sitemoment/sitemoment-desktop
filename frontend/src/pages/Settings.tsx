@@ -7,6 +7,7 @@ import { fmtBytes } from "../format";
 import { UpdatePanel } from "../components/UpdatePanel";
 import { NotifyPanel } from "../components/NotifyPanel";
 import { PrivacyPanel } from "../components/PrivacyPanel";
+import { DevbridgePanel } from "../components/DevbridgePanel";
 import { NetworkPanel } from "../components/NetworkPanel";
 import { SyncPanel } from "../components/SyncPanel";
 import { GoogleAuthLink } from "../components/GoogleAuthLink";
@@ -154,6 +155,7 @@ export function SettingsPage(props: {
       {dialog}
       <SyncPanel />
       <NetworkPanel />
+ <DevbridgePanel />
       <UpdatePanel />
       <NotifyPanel />
       <PrivacyPanel />

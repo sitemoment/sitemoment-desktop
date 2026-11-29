@@ -1,3 +1,5 @@
+import { Service as DevbridgeService } from "../bindings/github.com/sitemoment/sitemoment-desktop/internal/devbridge";
+import type { BridgeSettings, BridgeView } from "./devbridge";
 import { Browser, Clipboard, Events, type CancellablePromise } from "@wailsio/runtime";
 import {
   AccountService, AgentService, BingService, CollectorService, GoogleService, HealthService, InfoService, KeywordService, ModelService, NoticeService,
@@ -35,6 +37,13 @@ export const signedOut: Account = {
 };
 
 export const api = {
+ devbridge: () => call<BridgeView>(DevbridgeService.Get()),
+ saveDevbridge: (settings: BridgeSettings) => call<void>(DevbridgeService.Save(settings)),
+ associateDevbridgeRepo: (id: number) => call<string>(DevbridgeService.AssociateRepo(id)),
+ clearDevbridgeRepo: (id: number) => call<void>(DevbridgeService.ClearRepo(id)),
+ writeDevbridgeSite: (id: number) => call<string>(DevbridgeService.WriteSiteFile(id)),
+ exportDevbridgeSkill: (id: number) => call<string>(DevbridgeService.ExportSkill(id)),
+ testDevbridge: () => call<string>(DevbridgeService.Test()),
   account: () => call<Account>(AccountService.Get()),
   login: () => AccountService.Login() as Cancellable<Account>,
   logout: () => call<void>(AccountService.Logout()),

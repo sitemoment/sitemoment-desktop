@@ -377,3 +377,10 @@ select.chip { padding: 2px 4px; }
 .confirm-dialog button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 /* Targets opened from notifications remain visible in the surrounding list. */
 .notice-target { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--surface-2); scroll-margin: 24px; }
+
+/* AI 编程助手 shares the console's existing panel and semantic colors. */
+.devbridge-site { border-bottom: 1px solid var(--line); padding: 12px 0; }
+.devbridge-code { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; max-height: 280px; overflow: auto; background: var(--surface-0); color: var(--text-1); }
+.devbridge-calls { max-height: 360px; overflow: auto; }
+.devbridge-calls table { width: 100%; }
+.devbridge-panel .row { flex-wrap: wrap; }

@@ -7,6 +7,11 @@
 
 ## 当前状态（2026-11-10）
 
+**AI 编程助手 P1（2026-11-29）**：同一个应用二进制支持 `mcp` 子命令（stdio，不开窗口、不启动同步），开发时用 `go run ./cmd/sitemoment-mcp`。在「设置 → AI 编程助手」打开总开关、按站点授权，再复制 Claude Code / Codex / Cursor 的安装配置。提供待修清单、问题详情、页面和搜索数据、SEO 手册、单页体检（支持 localhost）与免费 PageSpeed；不提供产品用户、事件、密钥、付费或写操作工具。本地验证后仍须上线复查。
+
+- 站点依次按显式 `site`、关联仓库、仓库根 `.sitemoment`、本地 git origin 与 MXDP repository 匹配、唯一站点确定；不匹配时返回已授权站点和说明。
+- 设置页可关联仓库、写 `.sitemoment`、导出项目技能、复制 AGENTS.md 片段、测试连接和查看最近 200 条调用（保留 30 天）。写操作与修复闭环留待 P2；Windows 客户端 stdio 仍需实机验收。
+
 **M0 结论**（详见 [`docs/spikes/2026-11-m0-collector.md`](docs/spikes/2026-11-m0-collector.md)）：引导页 → `wails:runtime:ready` → `SetURL` → 导航完成 → `ExecJS` → `RawMessageHandler` → `collect.Verify` 这条传输链路在 macOS 上走通，包括连续多次导航后 `ExecJS` 仍然生效。Windows 未测（没有 Windows 机器）。Google 搜索结果页的 DOM 已变化，相关搜索修好了，但 organic 结果的落地页 URL 大多提取不出来（`/url?q=` 变成了不透明 token，也没有 `<cite>` 元素），M3 真正做采集器时需要重新解决。
 
 **M1 已完成的功能**（分支 `m0-m1`，后端改动在仓库 `sitemoment` 的分支 `desktop-auth`）：

@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({ connections: vi.fn(), googleConfigured: vi.fn(),
 vi.mock("../api", () => ({ api, errText: String, signedOut: {}, onEvent: () => () => {} }));
 vi.mock("../components/ModelSettings", () => ({ ModelSettingsPanel: () => null }));
 vi.mock("../components/SyncPanel", () => ({ SyncPanel: () => null }));
+vi.mock("../components/DevbridgePanel", () => ({ DevbridgePanel: () => null }));
 vi.mock("../components/NetworkPanel", () => ({ NetworkPanel: () => null }));
 vi.mock("../components/UpdatePanel", () => ({ UpdatePanel: () => null }));
 vi.mock("../components/NotifyPanel", () => ({ NotifyPanel: () => null }));
