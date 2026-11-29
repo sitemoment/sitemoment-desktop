@@ -35,8 +35,12 @@ func (s *SiteService) Remove(ctx context.Context, id int64) error {
 	return nil
 }
 
-// BindGSC links the site to a Search Console property and starts syncing it.
+// BindGSC links or unlinks (both empty) a Search Console property.
+// A changed property clears its local facts and sync ledger before syncing.
 func (s *SiteService) BindGSC(ctx context.Context, id int64, account, property string) error {
+	if (account == "") != (property == "") {
+		return errors.New("Search Console 需要同时选择 Google 账号和资源")
+	}
 	if err := s.Store.BindGSC(ctx, id, account, property); err != nil {
 		return err
 	}

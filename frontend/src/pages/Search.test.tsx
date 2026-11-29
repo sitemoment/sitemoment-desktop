@@ -7,7 +7,7 @@ import type { BingTrafficSummary, GoogleSearchSummary, Overview, Site } from "..
 import { SearchPage } from "./Search";
 import { TrafficPage } from "./Traffic";
 
-const api = vi.hoisted(() => ({ googleSearch: vi.fn(), bingTraffic: vi.fn(), syncNow: vi.fn(), googleConfigured: vi.fn(), connections: vi.fn() }));
+const api = vi.hoisted(() => ({ googleSearch: vi.fn(), bingTraffic: vi.fn(), syncNow: vi.fn(), googleConfigured: vi.fn(), connections: vi.fn(), bingKeys: vi.fn() }));
 vi.mock("../api", () => ({ api, errText: String, onEvent: () => () => {} }));
 const site: Site = {
   id: 1, host: "example.com", name: "", googleAccount: "a", gscProperty: "sc-domain:example.com",
@@ -36,6 +36,7 @@ beforeEach(() => {
   api.bingTraffic.mockResolvedValue(bing);
   api.googleConfigured.mockResolvedValue(true);
   api.connections.mockResolvedValue([]);
+  api.bingKeys.mockResolvedValue([]);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -72,7 +73,7 @@ it("shows the only bound source and offers GSC binding from its unbound button",
 it("offers both bindings when neither source is bound", async () => {
   await render(<SearchPage site={{ ...site, gscProperty: "", bingSite: "" }} onChanged={() => {}} onSourceChange={() => {}} />);
   expect(container.textContent).toContain("连接 Search Console");
-  expect(container.querySelector(".src-name")?.textContent).toBe("Bing");
+  expect(Array.from(container.querySelectorAll(".src-name")).map((el) => el.textContent)).toContain("Bing");
   expect(api.googleSearch).not.toHaveBeenCalled();
   expect(api.bingTraffic).not.toHaveBeenCalled();
 });

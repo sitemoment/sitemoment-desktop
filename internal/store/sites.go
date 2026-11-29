@@ -111,14 +111,7 @@ func (s *Store) DeleteSite(ctx context.Context, id int64) error {
 
 // BindGSC sets which Google account and Search Console property feed the site.
 func (s *Store) BindGSC(ctx context.Context, id int64, account, property string) error {
-	res, err := s.db.ExecContext(ctx, "UPDATE sites SET google_account = ?, gsc_property = ? WHERE id = ?", account, property, id)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return s.rebind(ctx, id, "google_account", "gsc_property", account, property, "gsc", "DELETE FROM gsc_facts WHERE site_id = ?")
 }
 
 // UpsertConnection records an authorized account.
