@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errText } from "../api";
 import type { Account, ModelSettings as Settings, Provider } from "../types";
 
@@ -13,6 +13,7 @@ export function ModelSettingsPanel({ account, onChanged }: { account: Account | 
   const [s, setS] = useState<Settings | null>(null);
   const [hosted, setHosted] = useState<string[]>([]);
   const [keys, setKeys] = useState({ openai: "", anthropic: "" });
+  const locked = useRef(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
@@ -26,10 +27,12 @@ export function ModelSettingsPanel({ account, onChanged }: { account: Account | 
   }, [account?.signedIn]);
 
   const guard = (fn: () => Promise<void>) => async () => {
+    if (locked.current) return;
+    locked.current = true;
     setBusy(true);
     setErr("");
     setMsg("");
-    try { await fn(); } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
+    try { await fn(); } catch (e) { setErr(errText(e)); } finally { locked.current = false; setBusy(false); }
   };
   const save = guard(async () => {
     setS(await api.saveModelSettings(s!));
@@ -37,12 +40,19 @@ export function ModelSettingsPanel({ account, onChanged }: { account: Account | 
     onChanged();
   });
   const setKey = (provider: "openai" | "anthropic", key: string) => guard(async () => {
-    setS(await api.setModelKey(provider, key));
+    const saved = await api.setModelKey(provider, key);
+    setS((draft) => draft && ({ ...draft, openaiKeySet: saved.openaiKeySet, anthropicKeySet: saved.anthropicKeySet }));
     setKeys((k) => ({ ...k, [provider]: "" }));
     setMsg(key ? "key 已保存到系统钥匙串" : "key 已删除");
     onChanged();
   })();
-  const test = guard(async () => { setMsg(await api.testModel()); });
+  const test = guard(async () => {
+    const saved = await api.saveModelSettings(s!);
+    setS(saved);
+    onChanged();
+    setMsg("设置已保存，正在测试…");
+    setMsg(await api.testModel());
+  });
 
   if (!s) return <section className="panel"><h2>AI 模型</h2>{err && <p className="error">{err}</p>}</section>;
   const field = (k: keyof Settings) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setS({ ...s, [k]: e.target.value });
@@ -61,6 +71,7 @@ export function ModelSettingsPanel({ account, onChanged }: { account: Account | 
 
   return (
     <section className="panel model-settings">
+      <fieldset disabled={busy} className="model-form">
       <h2>AI 模型 <span>{s.label}</span></h2>
       {providers.map((p) => (
         <label key={p.id} className="radio-row">
@@ -92,9 +103,10 @@ export function ModelSettingsPanel({ account, onChanged }: { account: Account | 
           {keyRow("anthropic", s.anthropicKeySet, "Anthropic API key（sk-ant-…）")}
         </>
       )}
+      <p className="src-note">保存并测试会使用当前表单配置；请先保存新输入的 key。</p>
       <div className="row">
         <button className="btn primary" disabled={busy} onClick={save}>保存</button>
-        <button className="btn" disabled={busy} onClick={test}>{busy ? "…" : "测试连接"}</button>
+        <button className="btn" disabled={busy} onClick={test}>{busy ? "…" : "保存并测试"}</button>
         {msg && <span className="st-good">{msg}</span>}
       </div>
       {err && <p className="error">{err}</p>}
@@ -102,6 +114,7 @@ export function ModelSettingsPanel({ account, onChanged }: { account: Account | 
         隐私：用托管模型时，发给模型的内容（包括你的 GSC、GA4、Bing 数据）会经过 SiteMoment 的服务器转发给模型，只转发、不存储，服务器只记录用量。
         用自己的 key 时，内容直接发给你选的模型服务商。调用 SiteMoment 付费数据时，只发送关键词和域名，不发送 GSC 或 GA 的数据。key 只保存在系统钥匙串里。
       </p>
+      </fieldset>
     </section>
   );
 }

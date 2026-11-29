@@ -120,8 +120,7 @@ export function guessProperty(props: Property[], host: string): string {
   const bare = host.replace(/^www\./, "");
   const want = [`sc-domain:${host}`, `sc-domain:${bare}`, `https://${host}/`, `http://${host}/`];
   for (const w of want) if (props.some((p) => p.siteUrl === w)) return w;
-  const loose = props.find((p) => p.siteUrl.includes(bare));
-  return loose?.siteUrl ?? props[0]?.siteUrl ?? "";
+  return "";
 }
 
 /** Credits with thousands separators and at most one decimal: 3000 → "3,000", 0.5 → "0.5". */
@@ -144,10 +143,10 @@ export function kdClass(kd: number | null): string {
 
 const bareHost = (h: string) => h.replace(/^www\./, "").toLowerCase();
 
-/** The GA4 property whose name mentions host, else the first one. */
+/** The GA4 property whose name mentions host; otherwise leave selection empty. */
 export function guessGAProperty(props: GAProperty[], host: string): string {
   const bare = bareHost(host);
-  return (props.find((p) => p.displayName.toLowerCase().includes(bare)) ?? props[0])?.property ?? "";
+  return props.find((p) => p.displayName.toLowerCase().split(/[^a-z0-9.-]+/).some((word) => bareHost(word) === bare))?.property ?? "";
 }
 
 /** The Bing site that is host (with or without www), else "". */

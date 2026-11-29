@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useConfirmation } from "../components/ConfirmDialog";
 import { api, errText, onEvent } from "../api";
 import { fmtDate, fmtDateTime, outcomeText, taskStatusLabel } from "../format";
 import type { Site, TaskStatus, TaskView } from "../types";
 
-const sections: [string, TaskStatus[]][] = [["待确认（Agent 建议）", ["proposed"]], ["进行中", ["open"]], ["已结束", ["passed", "failed"]]];
+const sections: [string, TaskStatus[]][] = [["待确认（Agent 建议）", ["proposed"]], ["进行中", ["open"]], ["已结束", ["passed", "failed"]], ["已放弃 / 已忽略", ["dismissed"]]];
 const stateClass = { pass: "st-good", unmet: "st-warn", pending: "" } as const;
 
-function TaskCard({ t, busy, act }: { t: TaskView; busy: boolean; act: (fn: () => Promise<unknown>) => void }) {
+function TaskCard({ t, busy, act }: { t: TaskView; busy: boolean; act: (fn: () => Promise<unknown>) => Promise<void> }) {
+  const [confirm, dialog] = useConfirmation();
+  const dismiss = () => confirm({ title: `${t.status === "open" ? "放弃" : "忽略"}任务「${t.title}」`, confirmLabel: t.status === "open" ? "放弃任务" : "忽略任务", description: <p>任务将停止自动复查，保留在「已放弃 / 已忽略」列表中。需要继续时可重新开始计时。</p>, action: () => act(() => api.dismissTask(t.id)) });
+  const remove = () => confirm({ title: `删除任务「${t.title}」`, confirmLabel: "永久删除任务", description: <p>此任务的详情、验收条件和检查结果将从本机永久删除，无法撤销。已导出的文件不受影响。</p>, action: () => act(() => api.deleteTask(t.id)) });
   return (
     <li className="task">
       <div className="task-head">
@@ -31,21 +35,23 @@ function TaskCard({ t, busy, act }: { t: TaskView; busy: boolean; act: (fn: () =
       <div className="row">
         {t.status === "proposed" && (
           <>
-            <button className="btn primary" disabled={busy} onClick={() => act(() => api.confirmTask(t.id))}>确认，开始计时（{t.days} 天）</button>
-            <button className="btn" disabled={busy} onClick={() => act(() => api.dismissTask(t.id))}>忽略</button>
+            <button className="btn primary" disabled={busy} onClick={() => { void act(() => api.confirmTask(t.id)).catch(() => {}); }}>确认，开始计时（{t.days} 天）</button>
+            <button className="btn" disabled={busy} onClick={(e) => { e.currentTarget.focus(); dismiss(); }}>忽略</button>
           </>
         )}
         {t.status === "open" && (
           <>
-            <button className="btn" disabled={busy} onClick={() => act(() => api.checkTask(t.id))}>立即复查</button>
-            <button className="btn" disabled={busy} onClick={() => act(() => api.dismissTask(t.id))}>放弃</button>
+            <button className="btn" disabled={busy} onClick={() => { void act(() => api.checkTask(t.id)).catch(() => {}); }}>立即复查</button>
+            <button className="btn" disabled={busy} onClick={(e) => { e.currentTarget.focus(); dismiss(); }}>放弃</button>
             {t.checkedAt > 0 && <span className="mono task-due">上次复查 {fmtDateTime(t.checkedAt)}</span>}
           </>
         )}
-        {(t.status === "passed" || t.status === "failed") && (
-          <button className="btn" disabled={busy} onClick={() => act(() => api.deleteTask(t.id))}>删除</button>
+        {(t.status === "passed" || t.status === "failed" || t.status === "dismissed") && (
+          <button className="btn" disabled={busy} onClick={(e) => { e.currentTarget.focus(); remove(); }}>删除</button>
         )}
+        {t.status === "dismissed" && <button className="btn" disabled={busy} onClick={() => { void act(() => api.confirmTask(t.id)).catch(() => {}); }}>重新开始计时（{t.days} 天）</button>}
       </div>
+      {dialog}
     </li>
   );
 }
@@ -55,6 +61,7 @@ export function TasksPage({ site }: { site: Site }) {
   const [list, setList] = useState<TaskView[]>([]);
   const [auto, setAuto] = useState(false);
   const [busy, setBusy] = useState(false);
+  const locked = useRef(false);
   const [err, setErr] = useState("");
   const load = useCallback(() => {
     api.tasks(site.id).then((l) => setList(l ?? []), (e) => setErr(errText(e)));
@@ -64,10 +71,14 @@ export function TasksPage({ site }: { site: Site }) {
     api.autoAcceptTasks().then(setAuto).catch(() => {});
     return onEvent<{ siteId: number }>("tasks:changed", (e) => { if (e.siteId === site.id) load(); });
   }, [site.id, load]);
-  const act = (fn: () => Promise<unknown>) => {
+  const act = async (fn: () => Promise<unknown>) => {
+    if (locked.current) return;
+    locked.current = true;
     setBusy(true);
     setErr("");
-    fn().then(load, (e) => setErr(errText(e))).finally(() => setBusy(false));
+    try { await fn(); load(); }
+    catch (e) { setErr(errText(e)); throw e; }
+    finally { locked.current = false; setBusy(false); }
   };
   const toggleAuto = () => api.setAutoAcceptTasks(!auto).then(() => setAuto(!auto), (e) => setErr(errText(e)));
 
@@ -80,7 +91,7 @@ export function TasksPage({ site }: { site: Site }) {
       </div>
       <div className="content">
         {err && <p className="error kw-msg">{err}</p>}
-        {list.filter((t) => t.status !== "dismissed").length === 0 && (
+        {list.length === 0 && (
           <div className="empty">还没有任务。在右侧问 Agent，比如「这个词怎么进前 10？」，它会把建议变成带验收条件的任务。</div>
         )}
         {sections.map(([title, statuses]) => {

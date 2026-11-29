@@ -309,8 +309,8 @@ func TestDismiss(t *testing.T) {
 	if err := s.Dismiss(ctx, v.ID); !errors.Is(err, ErrState) {
 		t.Fatalf("dismissed twice: %v", err)
 	}
-	if _, err := s.Confirm(ctx, v.ID); !errors.Is(err, ErrState) {
-		t.Fatalf("confirmed a dismissed task: %v", err)
+	if restored, err := s.Confirm(ctx, v.ID); err != nil || restored.Status != StatusOpen || restored.DoneAt != 0 {
+		t.Fatalf("restart dismissed: %+v, %v", restored, err)
 	}
 	if _, err := s.Propose(ctx, Proposal{SiteID: site.ID, Title: " ", Conditions: []Condition{{Kind: KindIndexed, URL: "https://example.com/"}}}); !errors.Is(err, ErrCondition) {
 		t.Fatalf("empty title: %v", err)
@@ -327,5 +327,30 @@ func TestProposeCapsOpenTasksPerSite(t *testing.T) {
 	if _, err := s.Propose(ctx, Proposal{SiteID: site.ID, Title: "one too many",
 		Conditions: []Condition{{Kind: KindIndexed, URL: "https://example.com/"}}}); !errors.Is(err, ErrCondition) {
 		t.Fatalf("expected a cap error past %d open/proposed tasks: %v", maxOpenTasks, err)
+	}
+}
+
+func TestRestartTaskResetsDeadlineAndRespectsCap(t *testing.T) {
+	s, site, now := setup(t, "example.com")
+	proposal := Proposal{SiteID: site.ID, Title: "restart", Days: 7, Conditions: []Condition{{Kind: KindIndexed, URL: "https://example.com/"}}}
+	v, err := s.Propose(ctx, proposal)
+	ok(t, err)
+	v, err = s.Confirm(ctx, v.ID)
+	ok(t, err)
+	oldDue := v.DueAt
+	ok(t, s.Dismiss(ctx, v.ID))
+	*now = now.AddDate(0, 0, 3)
+	v, err = s.Confirm(ctx, v.ID)
+	ok(t, err)
+	if v.DueAt <= oldDue || v.StartedAt != now.Unix() || v.DoneAt != 0 {
+		t.Fatalf("restart did not reset timing: %+v", v)
+	}
+	ok(t, s.Dismiss(ctx, v.ID))
+	for i := 0; i < maxOpenTasks; i++ {
+		_, err := s.Propose(ctx, proposal)
+		ok(t, err)
+	}
+	if _, err := s.Confirm(ctx, v.ID); !errors.Is(err, ErrCondition) {
+		t.Fatalf("restart bypassed task cap: %v", err)
 	}
 }

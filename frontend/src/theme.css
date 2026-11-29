@@ -357,3 +357,21 @@ select.chip { padding: 2px 4px; }
 .ptable td.behind { color: var(--text-3); }
 .ptable tfoot td { border-top: 1px solid var(--text-3); color: var(--text-2); font-weight: 600; }
 .ptable tr.total:hover td { background: none; }
+
+/* Source editors fit the content area even with the Agent open at 1280px. */
+.src-row { flex-wrap: wrap; min-width: 0; }
+.src-row > .src-main, .src-row > .mono { min-width: 0; overflow-wrap: anywhere; max-width: 100%; }
+.src-row select, .src-row .input { min-width: 0; width: 100%; max-width: 100%; }
+.source-editor { flex: 1 1 260px; min-width: 0; display: grid; gap: 8px; }
+.source-editor p { margin: 0; }
+.source-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.source-controls .input { flex: 1 1 200px; }
+.src-row > .input { flex: 1 1 200px; }
+.model-form { border: 0; padding: 0; margin: 0; min-width: 0; }
+.confirm-dialog { width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; padding: 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-1); color: var(--text-1); }
+.confirm-dialog::backdrop { background: var(--surface-0); opacity: .85; }
+.confirm-dialog h3 { margin: 0 0 12px; font-size: 14px; }
+.confirm-description { color: var(--text-2); overflow-wrap: anywhere; }
+.confirm-dialog .row { flex-wrap: wrap; justify-content: flex-end; }
+.confirm-dialog .danger { color: var(--bad); border-color: var(--bad); }
+.confirm-dialog button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

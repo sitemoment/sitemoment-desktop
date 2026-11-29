@@ -119,20 +119,29 @@ func (s *Service) Propose(ctx context.Context, p Proposal) (View, error) {
 // ErrState means the task is not in a status that allows the action.
 var ErrState = errors.New("tasks: the task cannot do that in its current status")
 
-// Confirm opens a proposed task: its deadline starts now, the baselines
+// Confirm opens a proposed task or restarts a dismissed task: its deadline starts now, the baselines
 // (the window before today) are measured and the conditions checked once.
 func (s *Service) Confirm(ctx context.Context, id int64) (View, error) {
 	t, err := s.Store.Task(ctx, id)
 	if err != nil {
 		return View{}, err
 	}
-	if t.Status != StatusProposed {
+	if t.Status != StatusProposed && t.Status != StatusDismissed {
 		return View{}, ErrState
 	}
 	site, err := s.Store.Site(ctx, t.SiteID)
 	if err != nil {
 		return View{}, err
 	}
+	if t.Status == StatusDismissed {
+		if open, err := s.Store.Tasks(ctx, t.SiteID, StatusProposed, StatusOpen); err != nil {
+			return View{}, err
+		} else if len(open) >= maxOpenTasks {
+			return View{}, fmt.Errorf("%w: 这个站点的进行中任务已经有 %d 个，请先完成或删除一些", ErrCondition, maxOpenTasks)
+		}
+	}
+	from := t.Status
+	t.DoneAt, t.CheckedAt = 0, 0
 	now := s.now()
 	t.Status, t.StartedAt, t.DueAt = StatusOpen, now.Unix(), now.AddDate(0, 0, t.Days).Unix()
 	v := ViewOf(t)
@@ -142,7 +151,7 @@ func (s *Service) Confirm(ctx context.Context, id int64) (View, error) {
 	}
 	raw, _ := json.Marshal(outs)
 	t.Results = string(raw)
-	if ok, err := s.Store.UpdateTask(ctx, t, StatusProposed); err != nil || !ok {
+	if ok, err := s.Store.UpdateTask(ctx, t, from); err != nil || !ok {
 		if err == nil {
 			err = ErrState
 		}

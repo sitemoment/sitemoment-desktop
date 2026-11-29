@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
+import { useConfirmation } from "../components/ConfirmDialog";
 import { api, errText, onEvent } from "../api";
 import { fmtDateTime } from "../format";
 import type { Report, Site } from "../types";
 
 /** 报告: weekly reports (every 7 days, after the daily check), reports on demand, export. */
 export function ReportsPage({ site, openId }: { site: Site; openId?: number | null }) {
+  const [confirm, dialog] = useConfirmation();
   const [list, setList] = useState<Report[]>([]);
   const [cur, setCur] = useState<Report | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,10 +41,15 @@ export function ReportsPage({ site, openId }: { site: Site; openId?: number | nu
     const path = await api.exportReport(cur!.id, format);
     if (path) setMsg("已保存到 " + path);
   });
-  const remove = () => run(async () => { await api.deleteReport(cur!.id); load(); });
+  const remove = () => {
+    if (!cur) return;
+    const report = cur;
+    confirm({ title: `删除报告「${report.title}」`, confirmLabel: "永久删除报告", description: <p>将从本机永久删除 {report.from} 至 {report.to} 的这份报告，无法撤销。已导出的 HTML / Markdown 文件不受影响，站点源数据保留。</p>, action: async () => { await api.deleteReport(report.id); load(); } });
+  };
 
   return (
     <>
+      {dialog}
       <div className="toolbar">
         <span>每周自动生成一份（数据全部来自本机），也可以现在生成。</span>
         <span className="grow" />
@@ -71,7 +78,7 @@ export function ReportsPage({ site, openId }: { site: Site; openId?: number | nu
                     <b className="grow">{cur.title}</b>
                     <button className="btn" disabled={busy} onClick={() => exportAs("html")}>导出 HTML</button>
                     <button className="btn" disabled={busy} onClick={() => exportAs("md")}>导出 Markdown</button>
-                    <button className="btn" disabled={busy} onClick={remove}>删除</button>
+                    <button className="btn" disabled={busy} onClick={(e) => { e.currentTarget.focus(); remove(); }}>删除</button>
                   </div>
                   {/* sandbox="" : no scripts, no navigation, no same-origin access; the report has none of these anyway. */}
                   <iframe className="report-frame" title={cur.title} sandbox="" srcDoc={cur.html} />

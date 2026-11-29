@@ -54,7 +54,7 @@ describe("format", () => {
     ];
     expect(guessProperty(props, "www.example.com")).toBe("sc-domain:example.com");
     expect(guessProperty(props, "blog.example.com")).toBe("https://blog.example.com/");
-    expect(guessProperty(props, "other.org")).toBe("https://blog.example.com/");
+    expect(guessProperty(props, "other.org")).toBe("");
     expect(guessProperty([], "other.org")).toBe("");
   });
 });
@@ -83,7 +83,7 @@ describe("M2 formatting", () => {
       { property: "properties/2", displayName: "example.com - GA4", account: "accounts/1", accountName: "A" },
     ];
     expect(guessGAProperty(props, "www.example.com")).toBe("properties/2");
-    expect(guessGAProperty(props, "nothing.org")).toBe("properties/1");
+    expect(guessGAProperty(props, "nothing.org")).toBe("");
     expect(guessGAProperty([], "x.org")).toBe("");
     const sites = [{ url: "https://blog.example.com/", verified: true }, { url: "https://www.example.com/", verified: true }];
     expect(guessBingSite(sites, "example.com")).toBe("https://www.example.com/");
