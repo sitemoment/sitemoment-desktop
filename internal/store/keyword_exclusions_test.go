@@ -96,7 +96,7 @@ func TestKeywordExclusionMigrationPreservesExistingData(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range names {
-		if strings.HasSuffix(name, "0014_keyword_exclusions.sql") {
+		if strings.HasSuffix(name, "0015_keyword_exclusions.sql") {
 			break
 		}
 		body, err := migrationsFS.ReadFile(name)
