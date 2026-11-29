@@ -27,3 +27,23 @@ func (s *Store) SetSetting(ctx context.Context, key, value string) error {
 	_, err := s.db.ExecContext(ctx, "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, value)
 	return err
 }
+
+// SetSettings atomically updates a group of non-secret settings.
+func (s *Store) SetSettings(ctx context.Context, values map[string]string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for key, value := range values {
+		if value == "" {
+			_, err = tx.ExecContext(ctx, "DELETE FROM settings WHERE key = ?", key)
+		} else {
+			_, err = tx.ExecContext(ctx, "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, value)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
