@@ -550,12 +550,16 @@ func (a *Agent) fail(ctx context.Context, t *turn, err error) {
 	}
 	var le *llm.Error
 	msg := truncateRunes(err.Error(), 300)
+	reason := "error"
 	switch {
 	case errors.As(err, &le) && le.Code == llm.CodeCreditsExhausted:
+		reason = "credits_exhausted"
 		msg = "本月 SiteMoment 额度已用完。可以在「设置 → AI 模型」里改用自己的模型 key，或等下个月额度重置。"
 	case errors.Is(err, context.DeadlineExceeded) || errors.Is(context.Cause(ctx), context.DeadlineExceeded):
+		reason = "timeout"
 		msg = "这一轮超时了，请重试或缩小问题范围"
 	}
+	_, _ = a.Store.AddAgentMessage(context.WithoutCancel(ctx), store.AgentMessage{SessionID: t.sess.ID, Turn: t.n, Role: "assistant", Content: msg, TerminationReason: reason, CreatedAt: a.now().Unix()})
 	a.emit(t, "error", map[string]any{"message": msg})
 	a.release(ctx, t, store.AgentIdle, "")
 }
@@ -564,7 +568,7 @@ func (a *Agent) fail(ctx context.Context, t *turn, err error) {
 // closes the turn, so the next one starts after a complete exchange.
 func (a *Agent) stop(ctx context.Context, t *turn) {
 	ctx = context.WithoutCancel(ctx)
-	_, _ = a.Store.AddAgentMessage(ctx, store.AgentMessage{SessionID: t.sess.ID, Turn: t.n, Role: "assistant", Content: stopNote, CreatedAt: a.now().Unix()})
+	_, _ = a.Store.AddAgentMessage(ctx, store.AgentMessage{SessionID: t.sess.ID, Turn: t.n, Role: "assistant", Content: stopNote, TerminationReason: "stopped", CreatedAt: a.now().Unix()})
 	a.emit(t, "stopped", map[string]any{"content": stopNote})
 	a.release(ctx, t, store.AgentIdle, "")
 }

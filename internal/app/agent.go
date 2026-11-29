@@ -10,9 +10,6 @@ import (
 	"github.com/sitemoment/sitemoment-desktop/internal/store"
 )
 
-// spendModeKey is the setting holding the spend mode new sessions start with.
-const spendModeKey = "agent.spendMode"
-
 // AgentService serves the Agent panel. Progress arrives as agent:event events.
 type AgentService struct {
 	Agent *agent.Agent
@@ -40,14 +37,10 @@ func (s *AgentService) Sessions(ctx context.Context, siteID int64) ([]agent.Sess
 	return out, nil
 }
 
-// Create starts an empty session for siteID in the last chosen spend mode.
-func (s *AgentService) Create(ctx context.Context, siteID int64) (agent.SessionView, error) {
-	mode, err := s.Store.Setting(ctx, spendModeKey)
-	if err != nil {
-		return agent.SessionView{}, err
-	}
+// Create starts an empty session in the spend mode explicitly selected in the UI.
+func (s *AgentService) Create(ctx context.Context, siteID int64, mode string) (agent.SessionView, error) {
 	if !agent.ValidMode(mode) {
-		mode = agent.ModeConfirm
+		return agent.SessionView{}, errors.New("未知的付费模式：" + mode)
 	}
 	sess, err := s.Store.CreateAgentSession(ctx, siteID, mode, s.now().Unix())
 	return agent.ViewOf(sess), err
@@ -88,16 +81,12 @@ func (s *AgentService) Confirm(ctx context.Context, id int64, approve bool) erro
 	return s.Agent.Resume(ctx, id, approve)
 }
 
-// SetMode changes the session's spend mode (from its next turn) and makes
-// it the default for new sessions.
+// SetMode changes the session's spend mode from its next turn.
 func (s *AgentService) SetMode(ctx context.Context, id int64, mode string) (agent.SessionView, error) {
 	if !agent.ValidMode(mode) {
 		return agent.SessionView{}, errors.New("未知的付费模式：" + mode)
 	}
 	if err := s.Store.SetAgentSpendMode(ctx, id, mode, s.now().Unix()); err != nil {
-		return agent.SessionView{}, err
-	}
-	if err := s.Store.SetSetting(ctx, spendModeKey, mode); err != nil {
 		return agent.SessionView{}, err
 	}
 	sess, err := s.Store.AgentSession(ctx, id)

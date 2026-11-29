@@ -124,8 +124,8 @@ export function guessProperty(props: Property[], host: string): string {
   return loose?.siteUrl ?? props[0]?.siteUrl ?? "";
 }
 
-/** Credits with thousands separators and at most one decimal: 3000 → "3,000", 0.5 → "0.5". */
-export const fmtCredits = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 1 });
+/** Credits with thousands separators and at most two decimals, including small model charges. */
+export const fmtCredits = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 
 export const kindLabel: Record<KeywordKind, string> = { target: "目标词", found: "意外流量", scene: "场景词" };
 

@@ -47,6 +47,9 @@ type AgentMessage struct {
 	Native     string
 	NativeOf   string
 	CreatedAt  int64
+	// TerminationReason marks a terminal assistant notice: error, timeout,
+	// credits_exhausted or stopped. Empty for ordinary conversation messages.
+	TerminationReason string
 }
 
 // AgentToolCall is one tool call the agent made, for the UI. StartedAt and
@@ -208,8 +211,8 @@ func (s *Store) ResetRunningAgentSessions(ctx context.Context) (int, error) {
 
 // AddAgentMessage stores a message and returns its id.
 func (s *Store) AddAgentMessage(ctx context.Context, m AgentMessage) (int64, error) {
-	res, err := s.db.ExecContext(ctx, "INSERT INTO agent_messages (session_id, turn, role, content, tool_calls, tool_call_id, native, native_of, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		m.SessionID, m.Turn, m.Role, m.Content, m.ToolCalls, m.ToolCallID, m.Native, m.NativeOf, m.CreatedAt)
+	res, err := s.db.ExecContext(ctx, "INSERT INTO agent_messages (session_id, turn, role, content, tool_calls, tool_call_id, native, native_of, created_at, termination_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		m.SessionID, m.Turn, m.Role, m.Content, m.ToolCalls, m.ToolCallID, m.Native, m.NativeOf, m.CreatedAt, m.TerminationReason)
 	if err != nil {
 		return 0, err
 	}
@@ -218,7 +221,7 @@ func (s *Store) AddAgentMessage(ctx context.Context, m AgentMessage) (int64, err
 
 // AgentMessages lists a session's messages in order.
 func (s *Store) AgentMessages(ctx context.Context, sessionID int64) ([]AgentMessage, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id, session_id, turn, role, content, tool_calls, tool_call_id, native, native_of, created_at FROM agent_messages WHERE session_id = ? ORDER BY id", sessionID)
+	rows, err := s.db.QueryContext(ctx, "SELECT id, session_id, turn, role, content, tool_calls, tool_call_id, native, native_of, created_at, termination_reason FROM agent_messages WHERE session_id = ? ORDER BY id", sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +229,7 @@ func (s *Store) AgentMessages(ctx context.Context, sessionID int64) ([]AgentMess
 	out := []AgentMessage{}
 	for rows.Next() {
 		var m AgentMessage
-		if err := rows.Scan(&m.ID, &m.SessionID, &m.Turn, &m.Role, &m.Content, &m.ToolCalls, &m.ToolCallID, &m.Native, &m.NativeOf, &m.CreatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.SessionID, &m.Turn, &m.Role, &m.Content, &m.ToolCalls, &m.ToolCallID, &m.Native, &m.NativeOf, &m.CreatedAt, &m.TerminationReason); err != nil {
 			return nil, err
 		}
 		out = append(out, m)

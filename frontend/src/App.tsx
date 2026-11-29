@@ -20,7 +20,7 @@ import { TasksPage } from "./pages/Tasks";
 import { SearchPage } from "./pages/Search";
 import { TrafficPage } from "./pages/Traffic";
 import { nextHumanRun, noticeTarget } from "./format";
-import type { Account, CollectorStats, HealthStatus, Info, Notice, RunView, Site, SiteHealth, SyncProgress, SyncStatus, SearchSource } from "./types";
+import type { Account, AgentEvent, CollectorStats, HealthStatus, Info, Notice, RunView, Site, SiteHealth, SyncProgress, SyncStatus, SearchSource } from "./types";
 
 type Page = "portfolio" | "overview" | "search" | "traffic" | "product" | "keywords" | "health" | "tasks" | "reports" | "collectors" | "settings";
 
@@ -136,6 +136,11 @@ export default function App() {
     return !o;
   });
   const refreshAccount = useCallback(() => { api.account().then(setAccount).catch(() => {}); }, []);
+  // Model token charges are separate from tool credits. Listen here so a
+  // completed, stopped or failed turn refreshes the balance even with Agent closed.
+  useEffect(() => onEvent<AgentEvent>("agent:event", (ev) => {
+    if (ev.type === "turn_finished") refreshAccount();
+  }), [refreshAccount]);
   // A notice opens the page it is about, on its site.
   const openNotice = (n: Notice) => {
     const target = noticeTarget(n.ref);
@@ -208,7 +213,7 @@ export default function App() {
             <OverviewPage key={site.id} site={site} status={statuses[site.id]} paused={syncPaused} onChanged={reloadSites} onOpenHealth={() => setPage("health")} onOpenTraffic={() => setPage("traffic")} onOpenSearch={(source) => { setSearchSources((m) => ({ ...m, [site.id]: source })); setPage("search"); }} />
           )}
         </main>
-        {agentOpen && <AgentPanel site={site} account={account} modelRev={modelRev} onOpenSettings={() => setPage("settings")} onCreditsUsed={refreshAccount} />}
+        {agentOpen && <AgentPanel site={site} account={account} modelRev={modelRev} onOpenSettings={() => setPage("settings")} />}
       </div>
       <StatusBar status={site ? statuses[site.id] : undefined} progress={site ? progress[site.id] ?? null : null} info={info} siteId={site?.id}
         account={account} collect={collect} paused={syncPaused}
