@@ -17,7 +17,7 @@ func pageRow(p rank.CrawledPage, now int64) store.Page {
 	if r := []rune(title); len(r) > 200 {
 		title = string(r[:200])
 	}
-	return store.Page{URL: p.URL, FinalURL: p.FinalURL, Status: p.Status, OK: p.OK() && p.Redirects == 0, Title: title,
+	return store.Page{Description: p.Description, H1: p.H1, InternalLinks: p.InternalLinks, Redirects: p.Redirects, URL: p.URL, FinalURL: p.FinalURL, Status: p.Status, OK: p.OK() && p.Redirects == 0, Title: title,
 		Canonical: p.Canonical, Noindex: p.Noindex, InSitemap: p.InSitemap, Error: p.Error, LastSeen: now}
 }
 

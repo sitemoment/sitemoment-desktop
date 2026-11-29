@@ -14,6 +14,8 @@ import (
 
 // CrawlOptions bounds a site crawl. Zero fields take the defaults.
 type CrawlOptions struct {
+	// SingleURL inspects only the requested URL, still reading robots/sitemap metadata.
+	SingleURL bool
 	// MaxPages is the number of URLs fetched (default 200, at most 1000).
 	MaxPages int
 	// MaxDepth is link hops from the start page (default 5).
@@ -65,10 +67,11 @@ type CrawledPage struct {
 	H1          []string `json:"h1"`
 	Canonical   string   `json:"canonical"`
 	// Noindex comes from the robots meta tag or the X-Robots-Tag header.
-	Noindex   bool `json:"noindex"`
-	Words     int  `json:"words"`
-	Depth     int  `json:"depth"`
-	InSitemap bool `json:"inSitemap"`
+	Noindex       bool `json:"noindex"`
+	InternalLinks int  `json:"internalLinks"`
+	Words         int  `json:"words"`
+	Depth         int  `json:"depth"`
+	InSitemap     bool `json:"inSitemap"`
 	// LinkedFrom is the first crawled page found linking here ("" when only the sitemap lists it).
 	LinkedFrom string `json:"linkedFrom,omitempty"`
 	// Error is a fetch failure reason (dns, timeout, too_large, …).
@@ -164,6 +167,9 @@ func Crawl(ctx context.Context, f *Fetcher, start string, opt CrawlOptions) (*Cr
 
 	frontier := []queued{{url: startURL}}
 	for _, u := range res.SitemapURLs {
+		if opt.SingleURL {
+			break
+		}
 		frontier = append(frontier, queued{url: u, depth: 1})
 	}
 	for depth := 0; len(frontier) > 0 && !res.Truncated; depth++ {
@@ -198,6 +204,9 @@ func Crawl(ctx context.Context, f *Fetcher, start string, opt CrawlOptions) (*Cr
 			p.LinkedFrom = batch[i].from
 			res.Pages = append(res.Pages, p)
 			for _, l := range p.links {
+				if opt.SingleURL {
+					break
+				}
 				next = append(next, queued{url: l, depth: depth + 1, from: p.URL})
 			}
 		}
@@ -351,6 +360,7 @@ func (c *crawler) fetchPage(ctx context.Context, u string, depth int) CrawledPag
 	fa := extract(resp.FinalURL, resp.Body)
 	p.Title, p.Description, p.Canonical, p.Words = fa.Title, fa.Description, fa.Canonical, fa.Words
 	p.H1 = fa.H1
+	p.InternalLinks = fa.Links.Internal
 	robots := strings.ToLower(fa.Robots + ", " + resp.Header.Get("X-Robots-Tag"))
 	p.Noindex = hasDirective(robots, "noindex") || hasDirective(robots, "none")
 	if resp.StatusCode < 400 {

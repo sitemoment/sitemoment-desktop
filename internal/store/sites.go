@@ -21,6 +21,7 @@ type Site struct {
 	BingAccount   string `json:"bingAccount"`
 	BingSite      string `json:"bingSite"` // the site URL as Bing Webmaster lists it
 	MXDPBase      string `json:"mxdpBase"` // MXDP API base (".../mxdp/v1"); the token is in the keychain
+	RepoPath      string `json:"repoPath"`
 	CreatedAt     int64  `json:"createdAt"`
 }
 
@@ -56,11 +57,11 @@ func NormalizeHost(raw string) (string, error) {
 	return h, nil
 }
 
-const siteCols = "id, host, name, google_account, gsc_property, ga_account, ga_property, bing_account, bing_site, mxdp_base, created_at"
+const siteCols = "id, host, name, google_account, gsc_property, ga_account, ga_property, bing_account, bing_site, mxdp_base, repo_path, created_at"
 
 func scanSite(row interface{ Scan(...any) error }) (Site, error) {
 	var s Site
-	err := row.Scan(&s.ID, &s.Host, &s.Name, &s.GoogleAccount, &s.GSCProperty, &s.GAAccount, &s.GAProperty, &s.BingAccount, &s.BingSite, &s.MXDPBase, &s.CreatedAt)
+	err := row.Scan(&s.ID, &s.Host, &s.Name, &s.GoogleAccount, &s.GSCProperty, &s.GAAccount, &s.GAProperty, &s.BingAccount, &s.BingSite, &s.MXDPBase, &s.RepoPath, &s.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, ErrNotFound
 	}

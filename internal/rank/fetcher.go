@@ -33,6 +33,9 @@ type FetcherConfig struct {
 	// httptest servers on 127.0.0.1 and random ports. Never set it in
 	// production.
 	AllowPrivate bool
+	// AllowLoopback permits only literal loopback hosts and localhost, on any port.
+	// Other hosts retain the public-address and 80/443 guards.
+	AllowLoopback bool
 	// Proxy picks a forward proxy per request (netproxy.Resolver.Proxy);
 	// nil, or a nil URL, means direct. A proxied request gets the same
 	// checks as a direct one before anything is sent (see Fetcher).
@@ -137,10 +140,10 @@ func NewFetcher(cfg FetcherConfig) *Fetcher {
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		},
-		anyPort: cfg.AllowPrivate,
+		anyPort: cfg.AllowPrivate || cfg.AllowLoopback,
 	}
 	if !cfg.AllowPrivate {
-		f.blocked = isBlockedAddr
+		f.blocked = func(a netip.Addr) bool { return isBlockedAddr(a) && !(cfg.AllowLoopback && a.Unmap().IsLoopback()) }
 	}
 	dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second, Control: f.control}
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
@@ -204,7 +207,7 @@ func (f *Fetcher) routeTrip(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, &FetchError{Reason: "refused", Err: fmt.Errorf("proxy: %w", err)}
 	}
-	if pu == nil {
+	if pu == nil || f.cfg.AllowLoopback && loopbackHost(req.URL.Hostname()) {
 		return f.transport.RoundTrip(req)
 	}
 	if err := f.checkDestination(req.Context(), req.URL); err != nil {
@@ -233,11 +236,35 @@ func (f *Fetcher) checkDestination(ctx context.Context, u *url.URL) error {
 	if port == "" {
 		port = map[string]string{"http": "80", "https": "443"}[strings.ToLower(u.Scheme)]
 	}
-	if !f.anyPort && port != "80" && port != "443" {
+	if (!f.anyPort || f.cfg.AllowLoopback && !f.cfg.AllowPrivate && !loopbackHost(u.Hostname())) && port != "80" && port != "443" {
 		return &FetchError{Reason: "bad_url", Err: fmt.Errorf("port %s is not allowed", port)}
 	}
 	_, err := f.resolve(ctx, u.Hostname())
 	return err
+}
+
+// IsLoopbackURL reports literal loopback addresses or localhost; DNS aliases do not qualify.
+func IsLoopbackURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && loopbackHost(u.Hostname())
+}
+func loopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	a, err := netip.ParseAddr(host)
+	return err == nil && a.Zone() == "" && a.Unmap().IsLoopback()
+}
+
+// ValidatePublicURL checks a URL and all locally resolved addresses without fetching it.
+// It is used before handing an online URL to external diagnostic services.
+func ValidatePublicURL(ctx context.Context, raw string) error {
+	f := NewFetcher(FetcherConfig{})
+	u, err := url.Parse(raw)
+	if err != nil {
+		return err
+	}
+	return f.checkDestination(ctx, u)
 }
 
 // resolve returns host's addresses, all of them checked by the guard.
@@ -256,7 +283,7 @@ func (f *Fetcher) resolve(ctx context.Context, host string) ([]netip.Addr, error
 	}
 	if f.blocked != nil {
 		for _, a := range addrs {
-			if f.blocked(a) {
+			if f.blocked(a) || (f.cfg.AllowLoopback && !f.cfg.AllowPrivate && a.Unmap().IsLoopback() != loopbackHost(host)) {
 				return nil, &FetchError{Reason: "blocked_address", Err: fmt.Errorf("%s resolves to a non-public address", host)}
 			}
 		}
@@ -289,7 +316,7 @@ func (f *Fetcher) dial(ctx context.Context, d *net.Dialer, network, addr string)
 	if err != nil {
 		return nil, &FetchError{Reason: "bad_url", Err: err}
 	}
-	if !f.anyPort && port != "80" && port != "443" {
+	if (!f.anyPort || f.cfg.AllowLoopback && !f.cfg.AllowPrivate && !loopbackHost(host)) && port != "80" && port != "443" {
 		return nil, &FetchError{Reason: "bad_url", Err: fmt.Errorf("port %s is not allowed", port)}
 	}
 	addrs, err := f.resolve(ctx, host)

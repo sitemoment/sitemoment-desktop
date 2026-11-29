@@ -20,6 +20,7 @@ import (
 	"github.com/sitemoment/sitemoment-desktop/internal/bingsync"
 	"github.com/sitemoment/sitemoment-desktop/internal/cloud"
 	"github.com/sitemoment/sitemoment-desktop/internal/collect"
+	"github.com/sitemoment/sitemoment-desktop/internal/devbridge"
 	"github.com/sitemoment/sitemoment-desktop/internal/gasync"
 	"github.com/sitemoment/sitemoment-desktop/internal/google"
 	"github.com/sitemoment/sitemoment-desktop/internal/gscsync"
@@ -81,6 +82,13 @@ func googleSerpCacheHours(data json.RawMessage) int {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		log.SetOutput(os.Stderr)
+		if err := devbridge.Run(context.Background(), devbridge.Options{GoogleClientID: googleClientID, GoogleClientSecret: googleClientSecret}); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	dir, err := paths.DataDir()
 	if err != nil {
 		log.Fatal(err)
@@ -239,6 +247,13 @@ func main() {
 	wapp = application.New(application.Options{
 		Name: "SiteMoment",
 		Services: []application.Service{
+			application.NewService(&devbridge.Service{Store: st, ChooseDir: func() (string, error) {
+				d := wapp.Dialog.OpenFile().CanChooseFiles(false).CanChooseDirectories(true)
+				if w := mainWin.Load(); w != nil {
+					d.AttachToWindow(w)
+				}
+				return d.PromptForSingleSelection()
+			}}),
 			application.NewService(&app.AccountService{Cloud: cl, Open: open}),
 			application.NewService(&app.GoogleService{OAuth: oauth, GSC: gsc, GA: ga, Tokens: tokens, Store: st, Secrets: secrets, Open: open, Emit: dispatch, Config: googleConfig}),
 			application.NewService(&app.BingService{Bing: bingc, Store: st, Secrets: secrets}),

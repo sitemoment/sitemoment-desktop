@@ -110,7 +110,13 @@ func TestKeywordExclusionMigrationPreservesExistingData(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	site, err := st.AddSite(ctx, "upgrade.example.com", 1)
+	// Populate the old schema directly: current Site reads require newer columns.
+	res, err := st.db.ExecContext(ctx, "INSERT INTO sites(host,created_at) VALUES('upgrade.example.com',1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := res.LastInsertId()
+	site := Site{ID: id, Host: "upgrade.example.com"}
 	if err != nil {
 		t.Fatal(err)
 	}

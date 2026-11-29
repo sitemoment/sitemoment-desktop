@@ -43,9 +43,13 @@ type Issue struct {
 
 // Page is what the site's checks remember about one URL.
 type Page struct {
-	URL      string `json:"url"`
-	FinalURL string `json:"finalUrl"`
-	Status   int    `json:"status"`
+	Description   string   `json:"description"`
+	H1            []string `json:"h1"`
+	InternalLinks int      `json:"internalLinks"`
+	Redirects     int      `json:"redirects"`
+	URL           string   `json:"url"`
+	FinalURL      string   `json:"finalUrl"`
+	Status        int      `json:"status"`
 	// OK: the last check got 2xx HTML without a redirect.
 	OK        bool   `json:"ok"`
 	Title     string `json:"title"`
@@ -218,12 +222,14 @@ func (s *Store) PruneCrawls(ctx context.Context, siteID int64, keep int) error {
 	return err
 }
 
-const pageCols = "url, final_url, status, ok, title, canonical, noindex, in_sitemap, error, first_seen, last_seen, last_ok, index_verdict, index_coverage, index_checked_at"
+const pageCols = "url, final_url, status, ok, title, canonical, noindex, in_sitemap, error, first_seen, last_seen, last_ok, index_verdict, index_coverage, index_checked_at, description, h1, internal_links, redirects"
 
 func scanPage(row interface{ Scan(...any) error }) (Page, error) {
 	var p Page
+	var h1 string
 	err := row.Scan(&p.URL, &p.FinalURL, &p.Status, &p.OK, &p.Title, &p.Canonical, &p.Noindex, &p.InSitemap, &p.Error,
-		&p.FirstSeen, &p.LastSeen, &p.LastOK, &p.IndexVerdict, &p.IndexCoverage, &p.IndexCheckedAt)
+		&p.FirstSeen, &p.LastSeen, &p.LastOK, &p.IndexVerdict, &p.IndexCoverage, &p.IndexCheckedAt, &p.Description, &h1, &p.InternalLinks, &p.Redirects)
+	_ = json.Unmarshal([]byte(h1), &p.H1)
 	return p, err
 }
 
@@ -249,10 +255,10 @@ func (s *Store) SitePages(ctx context.Context, siteID int64) (map[string]Page, e
 // fields of existing rows are kept (LastOK moves forward when p.OK).
 func (s *Store) SavePages(ctx context.Context, siteID int64, pages []Page) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		st, err := tx.PrepareContext(ctx, "INSERT INTO pages (site_id, url, final_url, status, ok, title, canonical, noindex, in_sitemap, error, first_seen, last_seen, last_ok) "+
-			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(site_id, url) DO UPDATE SET final_url = excluded.final_url, status = excluded.status, ok = excluded.ok, "+
+		st, err := tx.PrepareContext(ctx, "INSERT INTO pages (site_id, url, final_url, status, ok, title, canonical, noindex, in_sitemap, error, first_seen, last_seen, last_ok, description, h1, internal_links, redirects) "+
+			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(site_id, url) DO UPDATE SET final_url = excluded.final_url, status = excluded.status, ok = excluded.ok, "+
 			"title = excluded.title, canonical = excluded.canonical, noindex = excluded.noindex, in_sitemap = excluded.in_sitemap, error = excluded.error, "+
-			"last_seen = excluded.last_seen, last_ok = MAX(pages.last_ok, excluded.last_ok)")
+			"description = excluded.description, h1 = excluded.h1, internal_links = excluded.internal_links, redirects = excluded.redirects, last_seen = excluded.last_seen, last_ok = MAX(pages.last_ok, excluded.last_ok)")
 		if err != nil {
 			return err
 		}
@@ -262,7 +268,8 @@ func (s *Store) SavePages(ctx context.Context, siteID int64, pages []Page) error
 			if p.OK {
 				lastOK = p.LastSeen
 			}
-			if _, err := st.ExecContext(ctx, siteID, p.URL, p.FinalURL, p.Status, p.OK, p.Title, p.Canonical, p.Noindex, p.InSitemap, p.Error, p.LastSeen, p.LastSeen, lastOK); err != nil {
+			h1, _ := json.Marshal(p.H1)
+			if _, err := st.ExecContext(ctx, siteID, p.URL, p.FinalURL, p.Status, p.OK, p.Title, p.Canonical, p.Noindex, p.InSitemap, p.Error, p.LastSeen, p.LastSeen, lastOK, p.Description, string(h1), p.InternalLinks, p.Redirects); err != nil {
 				return err
 			}
 		}
