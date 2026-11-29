@@ -14,7 +14,7 @@ import { sourceNote } from "../site-sources";
 import type { Account, Connection, Info, Site } from "../types";
 
 export function SettingsPage(props: {
-  account: Account | null; info: Info | null; sites: Site[];
+  account: Account | null; accountState?: "checking" | "ready" | "error"; onRetryAccount?: () => void; info: Info | null; sites: Site[];
   onAccount: (a: Account) => void; onLogin: () => void; onSitesChanged: () => void; onModelChanged: () => void;
   onOpenOverview: (siteId: number) => void;
 }) {
@@ -96,7 +96,9 @@ export function SettingsPage(props: {
         <h2>SiteMoment 账号</h2>
         {account?.signedIn ? (
           <div className="row"><span>{account.email} · {account.plan || "free"}</span><button className="btn" disabled={busy} onClick={logout}>退出登录</button></div>
-        ) : (
+        ) : props.accountState === "checking" ? <p role="status">检查登录中…</p>
+          : props.accountState === "error" ? <p role="status">账号暂时读取失败 <button className="btn" onClick={props.onRetryAccount}>重试</button></p>
+          : (
           <>
             <p>登录后可以使用托管模型和 SiteMoment 的付费 SEO 数据。站点数据和 Google 授权始终只保存在这台电脑上。</p>
             <button className="btn primary" onClick={props.onLogin}>登录 SiteMoment</button>

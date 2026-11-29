@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useConfirmation } from "../components/ConfirmDialog";
+import { useQueryState } from "../query-state";
 import { api, errText, onEvent } from "../api";
 import { fmtDateTime } from "../format";
 import type { Report, Site } from "../types";
@@ -13,21 +14,52 @@ export function ReportsPage({ site, openId }: { site: Site; openId?: number | nu
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
+  const [loading, setLoading] = useState(false);
+  const [newId, setNewId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useQueryState<number | null>("report", openId ?? null);
+  const selected = useRef<number | null>(selectedId);
+  const detailRequest = useRef(0);
+  const listRequest = useRef(0);
+  const known = useRef<Set<number> | null>(null);
   const open = useCallback((id: number) => {
-    api.report(id).then(setCur, (e) => setErr(errText(e)));
-  }, []);
-  const load = useCallback((select?: number) => {
+    selected.current = id;
+    setSelectedId(id);
+    const seq = ++detailRequest.current;
+    setLoading(true);
+    setCur(null);
+    setErr("");
+    setNewId((cur) => cur === id ? null : cur);
+    api.report(id).then((r) => {
+      if (seq === detailRequest.current && selected.current === id) setCur(r);
+    }, (e) => { if (seq === detailRequest.current) setErr(errText(e)); })
+      .finally(() => { if (seq === detailRequest.current) setLoading(false); });
+  }, [setSelectedId]);
+  const load = useCallback((select?: number, changed = false) => {
+    const seq = ++listRequest.current;
     api.reports(site.id).then((l) => {
+      if (seq !== listRequest.current) return;
       const items = l ?? [];
+      if (changed && known.current) {
+        const fresh = items.find((r) => r.origin === "weekly" && !known.current!.has(r.id));
+        if (fresh && fresh.id !== selected.current) setNewId(fresh.id);
+      }
+      known.current = new Set(items.map((r) => r.id));
       setList(items);
-      const id = select ?? items[0]?.id;
-      if (id) open(id);
-      else setCur(null);
-    }, (e) => setErr(errText(e)));
+      const id = select ?? selected.current ?? items[0]?.id;
+      if (id && !items.some((r) => r.id === id)) {
+        ++detailRequest.current;
+        selected.current = id;
+        setCur(null);
+        setLoading(false);
+        setErr("这份报告已删除或不属于当前站点。");
+      } else if (id && (select !== undefined || selected.current === null)) open(id);
+      else if (!id) setCur(null);
+    }, (e) => { if (seq === listRequest.current) setErr(errText(e)); });
   }, [site.id, open]);
   useEffect(() => {
     load(openId ?? undefined);
-    return onEvent<{ siteId: number }>("reports:changed", (e) => { if (e.siteId === site.id) load(); });
+    const off = onEvent<{ siteId: number }>("reports:changed", (e) => { if (e.siteId === site.id) load(undefined, true); });
+    return () => { off(); ++detailRequest.current; ++listRequest.current; };
   }, [site.id, openId, load]);
 
   const run = (fn: () => Promise<void>) => {
@@ -44,7 +76,7 @@ export function ReportsPage({ site, openId }: { site: Site; openId?: number | nu
   const remove = () => {
     if (!cur) return;
     const report = cur;
-    confirm({ title: `删除报告「${report.title}」`, confirmLabel: "永久删除报告", description: <p>将从本机永久删除 {report.from} 至 {report.to} 的这份报告，无法撤销。已导出的 HTML / Markdown 文件不受影响，站点源数据保留。</p>, action: async () => { await api.deleteReport(report.id); load(); } });
+    confirm({ title: `删除报告「${report.title}」`, confirmLabel: "永久删除报告", description: <p>将从本机永久删除 {report.from} 至 {report.to} 的这份报告，无法撤销。已导出的 HTML / Markdown 文件不受影响，站点源数据保留。</p>, action: async () => { await api.deleteReport(report.id); selected.current = null; setSelectedId(null); load(); } });
   };
 
   return (
@@ -57,6 +89,7 @@ export function ReportsPage({ site, openId }: { site: Site; openId?: number | nu
       </div>
       <div className="content reports">
         {err && <p className="error kw-msg">{err}</p>}
+        {newId && <p className="kw-msg src-note" role="status">有新周报 <button className="btn" onClick={() => open(newId)}>查看新周报</button></p>}
         {msg && <p className="kw-msg st-good">{msg}</p>}
         {list.length === 0 ? (
           <div className="empty">还没有报告。每天 08:00 体检后，每 7 天自动生成一份周报；也可以点「现在生成」。</div>
@@ -65,13 +98,14 @@ export function ReportsPage({ site, openId }: { site: Site; openId?: number | nu
             <section className="panel report-list">
               <h2>报告 <span className="mono">{list.length}</span></h2>
               {list.map((r) => (
-                <button key={r.id} className={"report-item" + (cur?.id === r.id ? " on" : "")} onClick={() => open(r.id)}>
+                <button key={r.id} className={"report-item" + (selected.current === r.id ? " on" : "")} onClick={() => open(r.id)}>
                   <b>{r.from} 至 {r.to}</b>
                   <small>{r.origin === "weekly" ? "周报" : "手动"} · {fmtDateTime(r.createdAt)}</small>
                 </button>
               ))}
             </section>
-            <section className="panel report-view">
+            <section className="panel report-view" aria-busy={loading}>
+              {loading && <p role="status">正在读取报告…</p>}
               {cur && (
                 <>
                   <div className="row report-actions">

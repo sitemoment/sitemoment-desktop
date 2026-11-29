@@ -1,7 +1,8 @@
+import { useQueryState } from "../query-state";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errText } from "../api";
 import { fmtCredits, fmtInt, kdClass, kindLabel, metricNote } from "../format";
-import type { Account, CloudQuote, Keyword, KeywordKind, KeywordList, Site } from "../types";
+import type { Account, CloudQuote, FetchResult, Keyword, KeywordKind, KeywordList, Site } from "../types";
 
 const FILTERS: { kind: "" | KeywordKind; label: string }[] = [
   { kind: "", label: "全部" },
@@ -12,7 +13,7 @@ const FILTERS: { kind: "" | KeywordKind; label: string }[] = [
 const KINDS: KeywordKind[] = ["target", "found", "scene"];
 
 export function KeywordsPage({ site, account, onCreditsUsed }: { site: Site; account: Account | null; onCreditsUsed: () => void }) {
-  const [kind, setKind] = useState<"" | KeywordKind>("");
+  const [kind, setKind] = useQueryState<"" | KeywordKind>("kind", "");
   const [list, setList] = useState<KeywordList | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [text, setText] = useState("");
@@ -20,6 +21,7 @@ export function KeywordsPage({ site, account, onCreditsUsed }: { site: Site; acc
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
+  const [deleting, setDeleting] = useState<Keyword | null>(null);
   // The ids are captured together with the quote: the live selection can
   // change (or be cleared) while the confirm dialog is open, but the fetch
   // must charge for exactly the keywords that were quoted.
@@ -79,9 +81,15 @@ export function KeywordsPage({ site, account, onCreditsUsed }: { site: Site; acc
     setNote(`已添加 ${n} 个词`);
     await reload();
   });
+  const showResult = (r: FetchResult) => {
+    const failed = r.failed ?? [];
+    setSelected(new Set(failed.map((f) => f.id)));
+    setNote(`${r.source === "bing" ? "Bing" : "SiteMoment"}：已完成 ${r.updated + r.skipped} 个（更新 ${r.updated} 个，无新数据 ${r.skipped} 个），扣 ${fmtCredits(r.credits)} 积分${r.cached ? "（缓存命中）" : ""}${failed.length ? `；${failed.length} 个失败，已仅选中失败项，可重新取数` : ""}`);
+    setErr(failed.map((f) => `${f.keyword}：${errText(f.error)}`).join("；"));
+  };
   const fetchBing = () => run("bing", async () => {
     const r = await api.fetchBing(site.id, ids());
-    setNote(`Bing：更新 ${r.updated} 个词${r.skipped ? `，${r.skipped} 个没有数据或已有 SiteMoment 数据` : ""}`);
+    showResult(r);
     await reload();
   });
   const askCloud = () => run("quote", async () => {
@@ -93,19 +101,18 @@ export function KeywordsPage({ site, account, onCreditsUsed }: { site: Site; acc
     const chosen = quote.ids;
     setQuote(null);
     const r = await api.fetchCloud(site.id, chosen);
-    setNote(`SiteMoment：更新 ${r.updated} 个词${r.skipped ? `，${r.skipped} 个没有数据` : ""}，扣 ${fmtCredits(r.credits)} 积分${r.cached ? "（缓存命中）" : ""}`);
+    showResult(r);
     onCreditsUsed();
     await reload();
   });
   const setKindOf = (k: Keyword, v: KeywordKind) => run("edit", async () => {
-    await api.updateKeyword(k.id, v, k.notes);
+    await api.setKeywordKind(k.id, v);
     await reload();
   });
-  const saveNotes = (k: Keyword, notes: string) => {
-    if (notes !== k.notes) run("edit", async () => { await api.updateKeyword(k.id, k.kind, notes); await reload(); });
-  };
   const remove = (k: Keyword) => run("edit", async () => {
-    await api.removeKeyword(k.id);
+    if (k.kind === "found") await api.hideKeyword(k.id);
+    else await api.removeKeyword(k.id);
+    setDeleting(null);
     setSelected((s) => { const n = new Set(s); n.delete(k.id); return n; });
     await reload();
   });
@@ -173,15 +180,19 @@ export function KeywordsPage({ site, account, onCreditsUsed }: { site: Site; acc
                     </td>
                     <td className={`num ${kdClass(k.kd.value)}`} title={metricNote(k.kd)}>{k.kd.value != null ? Math.round(k.kd.value) : "—"}</td>
                     <td className="num" title={metricNote(k.cpc)}>{k.cpc.value != null ? `$${k.cpc.value.toFixed(2)}` : "—"}</td>
-                    <td><input className="input kw-notes" defaultValue={k.notes} onBlur={(e) => saveNotes(k, e.target.value)} /></td>
-                    <td><button className="btn" disabled={!!busy} onClick={() => remove(k)}>删除</button></td>
+                    <td><KeywordNotes keyword={k} /></td>
+                    <td>{deleting?.id === k.id ? <>
+                      <p className="src-note">永久删除「{k.keyword}」会移除备注和已购指标，需要重新取数。若仍在 GSC 热门查询中，可能再次被发现。</p>
+                      <button className="btn" disabled={!!busy} onClick={() => remove(k)}>永久删除</button>
+                      <button className="btn" onClick={() => setDeleting(null)}>取消</button>
+                    </> : <button className="btn" disabled={!!busy} onClick={() => k.kind === "found" ? remove(k) : setDeleting(k)}>{k.kind === "found" ? "隐藏" : "删除"}</button>}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
           <p className="src-note">
-            排名和展示来自 Search Console（最近 28 天，平均排名按展示加权），保存在本机。搜索量标「Bing」的是 Bing 近 4 周的精确匹配搜索次数（免费）；
+            「隐藏」会保留备注和已购指标，并阻止自动发现；重新手动添加同一个词可恢复。排名和展示来自 Search Console（最近 28 天，平均排名按展示加权），保存在本机。搜索量标「Bing」的是 Bing 近 4 周的精确匹配搜索次数（免费）；
             其余搜索量、KD（哥飞版）和 CPC 来自 SiteMoment 数据（扣积分，结果缓存 30 天）。鼠标停在数字上可以看来源和日期。市场：美国 / 英语。
           </p>
         </section>
@@ -205,4 +216,42 @@ export function KeywordsPage({ site, account, onCreditsUsed }: { site: Site; acc
       )}
     </>
   );
+}
+
+/** Each row serializes its own saves; editing another row never drops a draft. */
+function KeywordNotes({ keyword }: { keyword: Keyword }) {
+  const [draft, setDraft] = useQueryState(`notes:${keyword.id}`, keyword.notes);
+  const [state, setState] = useState<"" | "saving" | "saved" | "error">("");
+  const [error, setError] = useState("");
+  const saved = useRef(keyword.notes);
+  const pending = useRef<string | null>(null);
+  const saving = useRef(false);
+  const save = async (notes: string) => {
+    pending.current = notes;
+    if (saving.current) return;
+    saving.current = true;
+    try {
+      while (pending.current !== null) {
+        const next = pending.current;
+        pending.current = null;
+        if (next === saved.current) continue;
+        setState("saving");
+        await api.saveKeywordNotes(keyword.id, next);
+        saved.current = next;
+      }
+      setState("saved");
+      setError("");
+    } catch (e) {
+      setState("error");
+      setError(errText(e));
+    } finally { saving.current = false; }
+  };
+  return <>
+    <input className="input kw-notes" aria-label={`${keyword.keyword} 的备注`} value={draft}
+      onChange={(e) => setDraft(e.target.value)} onBlur={() => save(draft)} />
+    <small role="status" className={state === "error" ? "error" : "src-note"}>
+      {state === "saving" ? "保存中…" : state === "error" ? `保存失败：${error}` : draft !== saved.current ? "未保存" : state === "saved" ? "已保存" : ""}
+      {state === "error" && <button className="link" onClick={() => save(draft)}>重试</button>}
+    </small>
+  </>;
 }

@@ -1,3 +1,4 @@
+import { useQueryState } from "../query-state";
 import { useEffect, useState } from "react";
 import { api, errText, onEvent } from "../api";
 import { BindGSC } from "../components/BindGSC";
@@ -18,7 +19,7 @@ export function SearchPage({ site, status, paused, onChanged, initialSource = "g
 }) {
   const [preferred, setPreferred] = useState(initialSource);
   const [binding, setBinding] = useState<SearchSource | null>(null);
-  const [days, setDays] = useState(28);
+  const [days, setDays] = useQueryState("search.days", 28, true);
   const [err, setErr] = useState("");
   const source = binding ?? selectSearchSource(site, preferred);
   const bound = source === "google" ? Boolean(site.gscProperty) : source === "bing" && Boolean(site.bingSite);
@@ -52,7 +53,7 @@ export function SearchPage({ site, status, paused, onChanged, initialSource = "g
 
 function GoogleSearchView({ site, status, paused, days }: Omit<Props, "onChanged"> & { days: number }) {
   const [summary, setSummary] = useState<GoogleSearchSummary | null>(null);
-  const [metric, setMetric] = useState<"clicks" | "impressions">("clicks");
+  const [metric, setMetric] = useQueryState<"clicks" | "impressions">("Search.metric", "clicks");
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
   const running = status?.state === "running";

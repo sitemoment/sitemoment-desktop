@@ -1,3 +1,4 @@
+import { useQueryState } from "../query-state";
 import { useEffect, useMemo, useState } from "react";
 import { api, errText } from "../api";
 import { change, fmtInt, fmtPct, otherPeriod } from "../format";
@@ -40,11 +41,11 @@ function Cell({ row, k }: { row: PortfolioRow; k: PortfolioKey }) {
 }
 
 /** 全部站点: every site side by side; a row opens that site's overview. */
-export function PortfolioPage({ rev, onOpen }: { rev: number; onOpen: (siteId: number) => void }) {
-  const [days, setDays] = useState(28);
+export function PortfolioPage({ rev, onOpen }: { rev: number; onOpen: (siteId: number, days: number) => void }) {
+  const [days, setDays] = useQueryState("portfolio.days", 28, true);
   const [pf, setPf] = useState<Portfolio | null>(null);
   const [err, setErr] = useState("");
-  const [sort, setSort] = useState<PortfolioSort>({ key: "clicks", desc: true });
+  const [sort, setSort] = useQueryState<PortfolioSort>("sort", { key: "clicks", desc: true });
 
   useEffect(() => {
     let live = true;
@@ -92,7 +93,7 @@ export function PortfolioPage({ rev, onOpen }: { rev: number; onOpen: (siteId: n
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.siteId} className="click" onClick={() => onOpen(r.siteId)} title={`打开 ${r.host} 的概览`}>
+                  <tr key={r.siteId} className="click" onClick={() => onOpen(r.siteId, pf?.days ?? days)} title={`打开 ${r.host} 的概览`}>
                     {cols.map((c) => {
                       const behind = behindSource(r, c.key);
                       return (

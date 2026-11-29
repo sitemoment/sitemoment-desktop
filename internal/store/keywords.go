@@ -96,6 +96,11 @@ func (s *Store) AddKeyword(ctx context.Context, siteID int64, raw, kind string, 
 	if !validKind(kind) {
 		return Keyword{}, ErrBadKind
 	}
+	if kind != KindFound {
+		if _, err := s.db.ExecContext(ctx, "DELETE FROM keyword_exclusions WHERE site_id = ? AND keyword = ?", siteID, kw); err != nil {
+			return Keyword{}, err
+		}
+	}
 	if _, err := s.db.ExecContext(ctx, "INSERT INTO keywords (site_id, keyword, kind, created_at) VALUES (?, ?, ?, ?) "+
 		"ON CONFLICT(site_id, keyword) DO UPDATE SET kind = CASE WHEN excluded.kind = 'found' THEN keywords.kind ELSE excluded.kind END",
 		siteID, kw, kind, now); err != nil {
@@ -118,6 +123,42 @@ func (s *Store) UpdateKeyword(ctx context.Context, id int64, kind, notes string)
 		return errors.New("store: notes are at most 2000 characters")
 	}
 	res, err := s.db.ExecContext(ctx, "UPDATE keywords SET kind = ?, notes = ? WHERE id = ?", kind, notes, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// HideKeyword preserves the row and excludes it from discovery and visible lists.
+func (s *Store) HideKeyword(ctx context.Context, id int64) error {
+	_, err := s.db.ExecContext(ctx, "INSERT OR IGNORE INTO keyword_exclusions (site_id, keyword) SELECT site_id, keyword FROM keywords WHERE id = ?", id)
+	return err
+}
+
+// SetKeywordKind changes classification without overwriting a notes draft.
+func (s *Store) SetKeywordKind(ctx context.Context, id int64, kind string) error {
+	if !validKind(kind) {
+		return ErrBadKind
+	}
+	res, err := s.db.ExecContext(ctx, "UPDATE keywords SET kind = ? WHERE id = ?", kind, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// UpdateKeywordNotes saves a row's notes independently of its kind.
+func (s *Store) UpdateKeywordNotes(ctx context.Context, id int64, notes string) error {
+	if len([]rune(notes)) > 2000 {
+		return errors.New("store: notes are at most 2000 characters")
+	}
+	res, err := s.db.ExecContext(ctx, "UPDATE keywords SET notes = ? WHERE id = ?", notes, id)
 	if err != nil {
 		return err
 	}
@@ -172,7 +213,7 @@ func (s *Store) SetKeywordMetric(ctx context.Context, id int64, metric string, v
 // keywords alone, and returns how many it added.
 func (s *Store) AddFoundKeywords(ctx context.Context, siteID int64, from, to string, limit int, now int64) (int, error) {
 	res, err := s.db.ExecContext(ctx, "INSERT OR IGNORE INTO keywords (site_id, keyword, kind, created_at) "+
-		"SELECT ?, lower(trim(query)), 'found', ? FROM gsc_facts WHERE site_id = ? AND slice = 'query' AND day BETWEEN ? AND ? AND trim(query) <> '' "+
+		"SELECT ?, lower(trim(query)), 'found', ? FROM gsc_facts WHERE site_id = ? AND slice = 'query' AND day BETWEEN ? AND ? AND trim(query) <> '' AND NOT EXISTS (SELECT 1 FROM keyword_exclusions x WHERE x.site_id = gsc_facts.site_id AND x.keyword = lower(trim(query))) "+
 		"GROUP BY lower(trim(query)) ORDER BY SUM(impressions) DESC, lower(trim(query)) LIMIT ?",
 		siteID, now, siteID, from, to, limit)
 	if err != nil {
@@ -198,7 +239,7 @@ WITH g AS (
   FROM gsc_facts WHERE site_id = ? AND slice = 'query' AND day BETWEEN ? AND ? GROUP BY lower(trim(query)))
 SELECT `+cols+`, COALESCE(g.c, 0), COALESCE(g.i, 0), g.p
 FROM keywords k LEFT JOIN g ON g.q = k.keyword
-WHERE k.site_id = ? AND (? = '' OR k.kind = ?)
+WHERE k.site_id = ? AND NOT EXISTS (SELECT 1 FROM keyword_exclusions x WHERE x.site_id = k.site_id AND x.keyword = k.keyword) AND (? = '' OR k.kind = ?)
 ORDER BY CASE k.kind WHEN 'target' THEN 0 WHEN 'scene' THEN 1 ELSE 2 END, COALESCE(g.i, 0) DESC, k.keyword`,
 		siteID, from, to, siteID, kind, kind)
 	if err != nil {

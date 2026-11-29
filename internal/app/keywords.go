@@ -62,11 +62,31 @@ type KeywordList struct {
 
 // FetchResult says what a fetch did.
 type FetchResult struct {
-	Updated int     `json:"updated"`
-	Skipped int     `json:"skipped"` // no data, or a better source already set
-	Credits float64 `json:"credits"`
-	Cached  bool    `json:"cached"` // every SiteMoment batch came from the cache
-	Source  string  `json:"source"` // "bing" or "sitemoment"
+	Failed  []KeywordFailure `json:"failed"`
+	Updated int              `json:"updated"`
+	Skipped int              `json:"skipped"` // no data, or a better source already set
+	Credits float64          `json:"credits"`
+	Cached  bool             `json:"cached"` // every SiteMoment batch came from the cache
+	Source  string           `json:"source"` // "bing" or "sitemoment"
+}
+
+// KeywordFailure identifies a keyword that can be retried without repeating successful work.
+type KeywordFailure struct {
+	ID      int64  `json:"id"`
+	Keyword string `json:"keyword"`
+	Error   string `json:"error"`
+}
+
+// fail preserves completed work across the Wails boundary (a non-nil error
+// otherwise discards the return value). Before any work, keep normal errors.
+func (r FetchResult) fail(kws []store.Keyword, err error) (FetchResult, error) {
+	if r.Updated+r.Skipped == 0 && r.Credits == 0 {
+		return r, err
+	}
+	for _, kw := range kws {
+		r.Failed = append(r.Failed, KeywordFailure{ID: kw.ID, Keyword: kw.Keyword, Error: err.Error()})
+	}
+	return r, nil
 }
 
 // CloudQuote is the most a SiteMoment fetch for the chosen keywords costs.
@@ -136,6 +156,21 @@ func (k *KeywordService) Add(ctx context.Context, siteID int64, text, kind strin
 // Update sets a keyword's kind and notes.
 func (k *KeywordService) Update(ctx context.Context, id int64, kind, notes string) error {
 	return k.Store.UpdateKeyword(ctx, id, kind, notes)
+}
+
+// Hide excludes an automatically discovered keyword without losing paid metrics or notes.
+func (k *KeywordService) Hide(ctx context.Context, id int64) error {
+	return k.Store.HideKeyword(ctx, id)
+}
+
+// Kind updates only the classification, preserving independently saved notes.
+func (k *KeywordService) Kind(ctx context.Context, id int64, kind string) error {
+	return k.Store.SetKeywordKind(ctx, id, kind)
+}
+
+// Notes updates only the notes, so a concurrent kind change cannot overwrite them.
+func (k *KeywordService) Notes(ctx context.Context, id int64, notes string) error {
+	return k.Store.UpdateKeywordNotes(ctx, id, notes)
 }
 
 // Remove deletes a keyword.
@@ -221,13 +256,13 @@ func (k *KeywordService) FetchBing(ctx context.Context, siteID int64, ids []int6
 		if i > 0 {
 			select {
 			case <-ctx.Done():
-				return res, ctx.Err()
+				return res.fail(kws[i:], ctx.Err())
 			case <-time.After(gap):
 			}
 		}
 		weeks, err := k.Bing.KeywordStats(ctx, key, kw.Keyword, keywordCountry, keywordLanguage)
 		if err != nil {
-			return res, err
+			return res.fail(kws[i:], err)
 		}
 		if len(weeks) == 0 {
 			res.Skipped++
@@ -242,7 +277,7 @@ func (k *KeywordService) FetchBing(ctx context.Context, siteID int64, ids []int6
 		}
 		wrote, err := k.Store.SetKeywordMetric(ctx, kw.ID, "volume", sum, "bing", k.now().Unix())
 		if err != nil {
-			return res, err
+			return res.fail(kws[i:], err)
 		}
 		if wrote {
 			res.Updated++
@@ -322,10 +357,10 @@ func (k *KeywordService) FetchCloud(ctx context.Context, siteID int64, ids []int
 	if err != nil {
 		return res, err
 	}
-	for _, b := range cloudBatches(kws) {
+	for batchIndex, b := range cloudBatches(kws) {
 		r, err := k.Cloud.Data(ctx, cloudKeywordTool, cloudParams(b))
 		if err != nil {
-			return res, cloudMessage(err)
+			return res.fail(kws[batchIndex*cloudBatchSize:], cloudMessage(err))
 		}
 		res.Credits += r.Credits
 		res.Cached = res.Cached && r.Cached
@@ -334,7 +369,7 @@ func (k *KeywordService) FetchCloud(ctx context.Context, siteID int64, ids []int
 			at = k.now().Unix()
 		}
 		metrics := cloud.ParseKeywordMetrics(r.Data)
-		for _, kw := range b {
+		for wordIndex, kw := range b {
 			m, ok := metrics[kw.Keyword]
 			if !ok {
 				res.Skipped++
@@ -348,7 +383,7 @@ func (k *KeywordService) FetchCloud(ctx context.Context, siteID int64, ids []int
 					continue
 				}
 				if _, err := k.Store.SetKeywordMetric(ctx, kw.ID, f.name, *f.v, "sitemoment", at); err != nil {
-					return res, err
+					return res.fail(kws[batchIndex*cloudBatchSize+wordIndex:], err)
 				}
 			}
 			res.Updated++

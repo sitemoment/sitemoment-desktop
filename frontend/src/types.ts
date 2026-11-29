@@ -44,7 +44,7 @@ export interface PortfolioRow {
   sources: PortfolioSource[];
 }
 export interface Portfolio { days: number; ends: PortfolioEnd[]; rows: PortfolioRow[] }
-export interface SyncStatus { siteId: number; state: "running" | "done" | "failed" | "stopped"; error?: string; requests: number; at: number }
+export interface SyncStatus { remaining?: number; nextBackfillAt?: number; siteId: number; state: "running" | "done" | "failed" | "stopped"; error?: string; requests: number; at: number }
 export interface SyncProgress { siteId: number; slice: string; day: string; done: number; total: number }
 
 /** One source's (gsc/ga/bing) one locally kept slice's coverage, from SyncService.Progress. */
@@ -67,7 +67,7 @@ export interface Keyword {
   notes: string; createdAt: number; clicks: number; impressions: number; position: number | null;
 }
 export interface KeywordList { from: string; to: string; keywords: Keyword[] }
-export interface FetchResult { updated: number; skipped: number; credits: number; cached: boolean; source: string }
+export interface FetchResult { failed?: { id: number; keyword: string; error: string }[]; updated: number; skipped: number; credits: number; cached: boolean; source: string }
 export interface CloudQuote { tool: string; label: string; keywords: number; maxCredits: number; cached: boolean }
 
 // Agent (internal/agent, app.AgentService).
@@ -122,6 +122,7 @@ export interface CollectorView {
   status: "enabled" | "needs_approval" | "invalid"; error: string; dailyLimit: number; cacheHours: number; minGapSeconds: number;
 }
 export interface RunView {
+  humanDeadline?: number;
   id: number; collector: string; input: string; status: "running" | "need_human" | "ok" | "error" | "cancelled";
   error: string; createdAt: number; finishedAt: number;
 }

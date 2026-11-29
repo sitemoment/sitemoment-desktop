@@ -36,13 +36,14 @@ type Result struct {
 
 // RunView is a run as the Collectors page shows it.
 type RunView struct {
-	ID         int64  `json:"id"`
-	Collector  string `json:"collector"`
-	Input      string `json:"input"`
-	Status     string `json:"status"`
-	Error      string `json:"error"`
-	CreatedAt  int64  `json:"createdAt"`
-	FinishedAt int64  `json:"finishedAt"`
+	HumanDeadline int64  `json:"humanDeadline,omitempty"`
+	ID            int64  `json:"id"`
+	Collector     string `json:"collector"`
+	Input         string `json:"input"`
+	Status        string `json:"status"`
+	Error         string `json:"error"`
+	CreatedAt     int64  `json:"createdAt"`
+	FinishedAt    int64  `json:"finishedAt"`
 }
 
 // Stats is the collector queue for the status bar.
@@ -80,12 +81,13 @@ type Runner struct {
 	Wait       func(ctx context.Context, d time.Duration) error
 	Rand       func() float64
 
-	mu      sync.Mutex
-	locks   map[string]chan struct{}
-	last    map[string]time.Time
-	windows map[int64]string
-	running int
-	queued  int
+	mu             sync.Mutex
+	locks          map[string]chan struct{}
+	last           map[string]time.Time
+	windows        map[int64]string
+	humanDeadlines map[int64]int64
+	running        int
+	queued         int
 }
 
 func (r *Runner) now() time.Time {
@@ -273,6 +275,7 @@ func (r *Runner) run(ctx context.Context, c *Collector, in map[string]any, hash,
 		r.mu.Lock()
 		r.running--
 		delete(r.windows, runID)
+		delete(r.humanDeadlines, runID)
 		r.mu.Unlock()
 		r.emitRun(db, runID)
 		r.emitStats(db)
@@ -282,8 +285,13 @@ func (r *Runner) run(ctx context.Context, c *Collector, in map[string]any, hash,
 		URL: pageURL, Hosts: c.Hosts, Script: c.Script, Input: in,
 		Timeout: time.Duration(c.TimeoutSeconds) * time.Second, HumanTimeout: 2 * time.Minute,
 		OnHuman: func(window, reason string) {
+			deadline := r.now().Add(2 * time.Minute).Unix()
 			r.mu.Lock()
 			r.windows[runID] = window
+			if r.humanDeadlines == nil {
+				r.humanDeadlines = map[int64]int64{}
+			}
+			r.humanDeadlines[runID] = deadline
 			r.mu.Unlock()
 			r.Store.SetCollectorRunStatus(db, runID, store.RunNeedHuman)
 			r.emitRun(db, runID)
@@ -322,8 +330,11 @@ func (r *Runner) Window(runID int64) (string, bool) {
 	return w, ok
 }
 
-func viewRun(run store.CollectorRun) RunView {
-	return RunView{ID: run.ID, Collector: run.Collector, Input: run.Input, Status: run.Status, Error: run.Error, CreatedAt: run.CreatedAt, FinishedAt: run.FinishedAt}
+func (r *Runner) viewRun(run store.CollectorRun) RunView {
+	r.mu.Lock()
+	deadline := r.humanDeadlines[run.ID]
+	r.mu.Unlock()
+	return RunView{HumanDeadline: deadline, ID: run.ID, Collector: run.Collector, Input: run.Input, Status: run.Status, Error: run.Error, CreatedAt: run.CreatedAt, FinishedAt: run.FinishedAt}
 }
 
 func (r *Runner) emitRun(ctx context.Context, id int64) {
@@ -331,7 +342,7 @@ func (r *Runner) emitRun(ctx context.Context, id int64) {
 		return
 	}
 	if run, err := r.Store.CollectorRun(ctx, id); err == nil {
-		r.emit("collect:run", viewRun(run))
+		r.emit("collect:run", r.viewRun(run))
 	}
 }
 
@@ -352,7 +363,7 @@ func (r *Runner) Runs(ctx context.Context, status string, limit int) ([]RunView,
 	}
 	out := make([]RunView, len(runs))
 	for i, run := range runs {
-		out[i] = viewRun(run)
+		out[i] = r.viewRun(run)
 	}
 	return out, nil
 }
