@@ -46,7 +46,7 @@ export function ProductPage({ site, status, paused, onChanged }: { site: Site; s
           这个站点还没有绑定产品数据。<br />
           产品按 MXDP/1 提供用户、事件、错误、接口和 AI 调用数据时，在下面「数据源」的「产品数据（MXDP）」一行填产品地址和只读 token。
         </div>
-        <BindSources site={site} onChanged={onChanged} />
+        <BindSources site={site} paused={paused} onChanged={onChanged} />
       </div>
     );
   }
@@ -66,7 +66,7 @@ export function ProductPage({ site, status, paused, onChanged }: { site: Site; s
           {[7, 28, 90].map((d) => <button key={d} className={d === days ? "on" : ""} onClick={() => setDays(d)}>{d}d</button>)}
         </div>
         <button className="btn" disabled={running || paused} onClick={() => api.syncNow(site.id).catch((e) => setErr(errText(e)))}>
-          {paused ? "已暂停自动同步" : running ? "同步中…" : "立即同步"}
+          {paused ? "同步已暂停" : running ? "同步中…" : "立即同步"}
         </button>
       </div>
       <div className="content">
@@ -86,7 +86,7 @@ export function ProductPage({ site, status, paused, onChanged }: { site: Site; s
             )}
           </>
         )}
-        <BindSources site={site} onChanged={onChanged} />
+        <BindSources site={site} paused={paused} onChanged={onChanged} />
       </div>
     </>
   );

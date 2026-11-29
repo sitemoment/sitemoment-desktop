@@ -9,6 +9,7 @@ import { PrivacyPanel } from "../components/PrivacyPanel";
 import { NetworkPanel } from "../components/NetworkPanel";
 import { SyncPanel } from "../components/SyncPanel";
 import { GoogleAuthLink } from "../components/GoogleAuthLink";
+import { sourceNote } from "../site-sources";
 import type { Account, Connection, Info, Site } from "../types";
 
 // WKWebView (Wails' macOS webview) has no WKUIDelegate hookup for the JS
@@ -20,6 +21,7 @@ const CONFIRM_MS = 3000;
 export function SettingsPage(props: {
   account: Account | null; info: Info | null; sites: Site[];
   onAccount: (a: Account) => void; onLogin: () => void; onSitesChanged: () => void; onModelChanged: () => void;
+  onOpenOverview: (siteId: number) => void;
 }) {
   const { account, info, sites } = props;
   const [conns, setConns] = useState<Connection[]>([]);
@@ -119,6 +121,12 @@ export function SettingsPage(props: {
         )}
         <div className="row"><button className="btn" disabled={!configured} onClick={connect}>{connecting ? "等待浏览器里完成授权…（取消）" : "连接 Google 账号"}</button></div>
         <GoogleAuthLink active={connecting} />
+        {conns.length > 0 && sites.filter((s) => !s.gscProperty).map((s) => (
+          <div className="row" key={s.id}>
+            <span>还差一步：到 概览 为 {s.host} 选择 Search Console 资源</span>
+            <button className="btn" onClick={() => props.onOpenOverview(s.id)}>前往概览</button>
+          </div>
+        ))}
       </section>
       <section className="panel">
         <h2>Bing Webmaster</h2>
@@ -136,7 +144,7 @@ export function SettingsPage(props: {
         {sites.map((s) => (
           <div className="row" key={s.id}>
             <span className="mono" style={{ minWidth: 220 }}>{s.host}</span>
-            <span>{[s.gscProperty && "GSC", s.gaProperty && "GA4", s.bingSite && "Bing"].filter(Boolean).join(" · ") || "未绑定数据源"}</span>
+            <span>{sourceNote(s)}</span>
             <span style={{ flex: 1 }} />
             <button className="btn" disabled={busy} onClick={() => remove(s)}>{confirmId === s.id ? "再点一次确认删除" : "删除"}</button>
           </div>

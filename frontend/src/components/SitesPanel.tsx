@@ -1,4 +1,6 @@
+import type { ReactNode } from "react";
 import { healthIcon, healthState } from "../format";
+import { hasSources, sourceNote } from "../site-sources";
 import type { Account, Site, SiteHealth, SyncStatus } from "../types";
 
 const healthTitle = { good: "健康", warn: "注意", bad: "有 P0" };
@@ -10,12 +12,13 @@ function State({ status, bound, health }: { status?: SyncStatus; bound: boolean;
     const st = healthState(health);
     return <span className={"site-state site-score st-" + st} title={`健康分 · ${healthTitle[st]}`}><i>{healthIcon[st]}</i>{health.score}</span>;
   }
-  if (!bound) return <span className="site-state st-warn" title="还没有绑定 Search Console">▲ 未绑定</span>;
+  if (!bound) return <span className="site-state st-warn" title="还没有绑定数据源">▲ 未绑定</span>;
   return <span className="site-state st-good">●</span>;
 }
 
 export function SitesPanel(props: {
   sites: Site[]; selected: number | null; statuses: Record<number, SyncStatus>; account: Account | null;
+  navigation: ReactNode;
   scores?: Record<number, SiteHealth>;
   loggingIn?: boolean;
   onSelect: (id: number) => void; onAdd: () => void; onLogin: () => void;
@@ -23,16 +26,17 @@ export function SitesPanel(props: {
   const { sites, selected, statuses, account } = props;
   return (
     <aside className="side">
-      <h6>站点 · {sites.length}</h6>
-      <div className="sites">
+      <div className="side-scroll">
+        {props.navigation}
+        <h6>站点 · {sites.length}</h6>
         {sites.map((s) => (
           <button key={s.id} className={"site" + (s.id === selected ? " on" : "")} onClick={() => props.onSelect(s.id)}>
             <span className="site-fav">{s.host[0]?.toUpperCase()}</span>
             <span className="site-main">
               <span className="site-name">{s.host}</span>
-              <span className="site-note">{s.gscProperty || "未连接数据源"}</span>
+              <span className="site-note" title={sourceNote(s)}>{sourceNote(s)}</span>
             </span>
-            <State status={statuses[s.id]} bound={!!s.gscProperty} health={props.scores?.[s.id]} />
+            <State status={statuses[s.id]} bound={hasSources(s)} health={props.scores?.[s.id]} />
           </button>
         ))}
         <button className="site" onClick={props.onAdd}>

@@ -8,15 +8,15 @@ import { KpiRow, TilesRow } from "../components/KpiRow";
 import { QueriesTable } from "../components/QueriesTable";
 import { fmtInt, fmtTime } from "../format";
 import { overviewKpis } from "../portfolio";
-import type { Overview, Site, SyncProgress, SyncStatus } from "../types";
+import type { Overview, Site, SyncProgress, SyncStatus, SearchSource } from "../types";
 
 // While a backfill is running, refetching only on status changes leaves the
 // page blank for minutes (status stays "running" the whole time). Refetch on
 // progress events too, but throttled: a backfill can emit one per request.
 const PROGRESS_REFRESH_INTERVAL_MS = 5000;
 
-export function OverviewPage({ site, status, paused, onChanged, onOpenHealth }: {
-  site: Site; status?: SyncStatus; paused?: boolean; onChanged: () => void; onOpenHealth: () => void;
+export function OverviewPage({ site, status, paused, onChanged, onOpenHealth, onOpenTraffic, onOpenSearch }: {
+  site: Site; status?: SyncStatus; paused?: boolean; onChanged: () => void; onOpenHealth: () => void; onOpenTraffic: () => void; onOpenSearch: (source: SearchSource) => void;
 }) {
   const [days, setDays] = useState(28);
   const [ov, setOv] = useState<Overview | null>(null);
@@ -46,11 +46,11 @@ export function OverviewPage({ site, status, paused, onChanged, onOpenHealth }: 
   }, [site.id, days, running]);
 
   const kpis = overviewKpis(site, ov);
-  const tilesOnly = kpis === "tiles" && ov ? <TilesRow tiles={ov.tiles} /> : null;
+  const tilesOnly = kpis === "tiles" && ov ? <TilesRow tiles={ov.tiles} onOpenTraffic={onOpenTraffic} onOpenSearch={onOpenSearch} /> : null;
   if (!site.gscProperty) {
     return (
       <BindGSC site={site} onBound={onChanged} lead={<>{err && <p className="error kw-msg">{err}</p>}{tilesOnly}</>}>
-        <BindSources site={site} onChanged={onChanged} />
+        <BindSources site={site} paused={paused} onChanged={onChanged} />
       </BindGSC>
     );
   }
@@ -64,9 +64,9 @@ export function OverviewPage({ site, status, paused, onChanged, onOpenHealth }: 
         <div className="seg">
           {[7, 28, 90].map((d) => <button key={d} className={d === days ? "on" : ""} onClick={() => setDays(d)}>{d}d</button>)}
         </div>
-        <button className="btn" disabled={running || paused} title={paused ? "已暂停自动同步，先取消暂停" : undefined}
+        <button className="btn" disabled={running || paused} title={paused ? "同步已暂停，到 设置 → 同步 取消暂停" : undefined}
           onClick={() => api.syncNow(site.id).catch((e) => setErr(errText(e)))}>
-          {paused ? "已暂停自动同步，先取消暂停" : running ? "同步中…" : "立即同步"}
+          {paused ? "同步已暂停，先取消暂停" : running ? "同步中…" : "立即同步"}
         </button>
       </div>
       <div className="content">
@@ -75,13 +75,13 @@ export function OverviewPage({ site, status, paused, onChanged, onOpenHealth }: 
           <>
             {tilesOnly}
             <div className="empty">
-              {paused ? "已暂停自动同步，先在设置 → 同步里取消暂停。" : running ? "正在同步 Search Console 数据。第一次会回填 16 个月，大约需要几分钟。" : tilesOnly ? "还没有 Search Console 数据，点「立即同步」。" : "还没有数据，点「立即同步」。"}
+              {paused ? "同步已暂停，到 设置 → 同步 取消暂停。" : running ? "正在同步 Search Console 数据。第一次会回填 16 个月，大约需要几分钟。" : tilesOnly ? "还没有 Search Console 数据，点「立即同步」。" : "还没有数据，点「立即同步」。"}
             </div>
             <HealthPanel site={site} wide onOpen={onOpenHealth} />
           </>
         ) : (
           <>
-            <KpiRow ov={ov} />
+            <KpiRow ov={ov} onOpenTraffic={onOpenTraffic} onOpenSearch={onOpenSearch} />
             <section className="panel p-chart">
               <div className="chart-head">
                 <div>
@@ -102,7 +102,7 @@ export function OverviewPage({ site, status, paused, onChanged, onOpenHealth }: 
             </section>
           </>
         )}
-        <BindSources site={site} onChanged={onChanged} />
+        <BindSources site={site} paused={paused} onChanged={onChanged} />
       </div>
     </>
   );

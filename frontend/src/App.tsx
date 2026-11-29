@@ -17,19 +17,33 @@ import { ProductPage } from "./pages/Product";
 import { ReportsPage } from "./pages/Reports";
 import { SettingsPage } from "./pages/Settings";
 import { TasksPage } from "./pages/Tasks";
+import { SearchPage } from "./pages/Search";
+import { TrafficPage } from "./pages/Traffic";
 import { nextHumanRun, noticeTarget } from "./format";
-import type { Account, CollectorStats, HealthStatus, Info, Notice, RunView, Site, SiteHealth, SyncProgress, SyncStatus } from "./types";
+import type { Account, CollectorStats, HealthStatus, Info, Notice, RunView, Site, SiteHealth, SyncProgress, SyncStatus, SearchSource } from "./types";
 
-type Page = "portfolio" | "overview" | "product" | "keywords" | "health" | "tasks" | "reports" | "collectors" | "settings";
+type Page = "portfolio" | "overview" | "search" | "traffic" | "product" | "keywords" | "health" | "tasks" | "reports" | "collectors" | "settings";
 
-/** Rail and tab entries for 全部站点 and the per-site pages, in order. */
-const sitePages: [Page, string, string][] = [["portfolio", "▦", "全部站点"], ["overview", "◧", "概览"], ["product", "◈", "产品"], ["keywords", "⌕", "关键词"], ["health", "✚", "体检"], ["tasks", "☑", "任务"], ["reports", "▤", "报告"]];
+const pages: [Page, string, string][] = [
+  ["portfolio", "▦", "全部站点"],
+  ["overview", "◧", "概览"],
+  ["search", "⌖", "搜索"],
+  ["traffic", "◔", "流量"],
+  ["product", "◈", "产品"],
+  ["keywords", "⌕", "关键词"],
+  ["health", "✚", "体检"],
+  ["tasks", "☑", "任务"],
+  ["reports", "▤", "报告"],
+  ["collectors", "⧉", "采集器"],
+  ["settings", "⚙", "设置"],
+];
 
 export default function App() {
   const [account, setAccount] = useState<Account | null>(null);
   const [sites, setSites] = useState<Site[]>([]);
   const [siteId, setSiteId] = useState<number | null>(null);
   const [page, setPage] = useState<Page>("overview");
+  const [searchSources, setSearchSources] = useState<Record<number, SearchSource>>({});
   const [statuses, setStatuses] = useState<Record<number, SyncStatus>>({});
   const [progress, setProgress] = useState<Record<number, SyncProgress>>({});
   const [syncPaused, setSyncPaused] = useState(false);
@@ -143,25 +157,21 @@ export default function App() {
         <button className={"agent-toggle" + (agentOpen ? " on" : "")} title={agentOpen ? "收起 Agent" : "打开 Agent"} onClick={toggleAgent}>Agent ◨</button>
       </div>
       <div className="body">
-        <nav className="rail">
-          {sitePages.map(([p, icon, label]) => (
-            <button key={p} className={page === p ? "on" : ""} title={label} aria-label={label} onClick={() => setPage(p)}>{icon}</button>
-          ))}
-          <button className={page === "collectors" ? "on" : ""} title="采集器" aria-label="采集器" onClick={() => setPage("collectors")}>⧉</button>
-          <button className={"bottom" + (page === "settings" ? " on" : "")} title="设置" aria-label="设置" onClick={() => setPage("settings")}>⚙</button>
-        </nav>
         <SitesPanel sites={sites} selected={siteId} statuses={statuses} account={account}
           scores={scores}
           loggingIn={loggingIn}
+          navigation={
+            <nav className="side-nav" aria-label="主导航">
+              {pages.map(([p, icon, label]) => (
+                <button key={p} aria-current={page === p ? "page" : undefined} onClick={() => setPage(p)}>
+                  <span aria-hidden="true">{icon}</span>
+                  {label}
+                </button>
+              ))}
+            </nav>
+          }
           onSelect={(id) => { setSiteId(id); setOpenReport(null); setPage((p) => (p === "settings" || p === "collectors" || p === "portfolio" ? "overview" : p)); }} onAdd={() => setAdding(true)} onLogin={login} />
         <main>
-          <div className="tabs">
-            {sitePages.map(([p, , label]) => (
-              <span key={p} className={page === p ? "on" : ""}>{p === "overview" && site ? `概览 · ${site.host}` : label}</span>
-            ))}
-            <span className={page === "collectors" ? "on" : ""}>采集器</span>
-            <span className={page === "settings" ? "on" : ""}>设置</span>
-          </div>
           {error && <div className="toolbar error">{error}</div>}
           {human && (
             <div className="toolbar notice">
@@ -175,9 +185,15 @@ export default function App() {
             <CollectorsPage />
           ) : page === "settings" ? (
             <SettingsPage account={account} info={info} sites={sites} onAccount={setAccount} onLogin={login} onSitesChanged={reloadSites}
+              onOpenOverview={(id) => { setSiteId(id); setOpenReport(null); setPage("overview"); }}
               onModelChanged={() => setModelRev((n) => n + 1)} />
           ) : !site ? (
             <div className="content"><div className="empty">还没有站点。<button className="btn primary" onClick={() => setAdding(true)}>添加第一个站点</button></div></div>
+          ) : page === "search" ? (
+            <SearchPage key={site.id} site={site} status={statuses[site.id]} paused={syncPaused} onChanged={reloadSites}
+              initialSource={searchSources[site.id]} onSourceChange={(source) => setSearchSources((m) => ({ ...m, [site.id]: source }))} />
+          ) : page === "traffic" ? (
+            <TrafficPage key={site.id} site={site} status={statuses[site.id]} paused={syncPaused} onChanged={reloadSites} />
           ) : page === "product" ? (
             <ProductPage key={site.id} site={site} status={statuses[site.id]} paused={syncPaused} onChanged={reloadSites} />
           ) : page === "keywords" ? (
@@ -189,7 +205,7 @@ export default function App() {
           ) : page === "reports" ? (
             <ReportsPage key={site.id} site={site} openId={openReport} />
           ) : (
-            <OverviewPage key={site.id} site={site} status={statuses[site.id]} paused={syncPaused} onChanged={reloadSites} onOpenHealth={() => setPage("health")} />
+            <OverviewPage key={site.id} site={site} status={statuses[site.id]} paused={syncPaused} onChanged={reloadSites} onOpenHealth={() => setPage("health")} onOpenTraffic={() => setPage("traffic")} onOpenSearch={(source) => { setSearchSources((m) => ({ ...m, [site.id]: source })); setPage("search"); }} />
           )}
         </main>
         {agentOpen && <AgentPanel site={site} account={account} modelRev={modelRev} onOpenSettings={() => setPage("settings")} onCreditsUsed={refreshAccount} />}

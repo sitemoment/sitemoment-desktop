@@ -200,6 +200,29 @@ export interface ProductInfo {
 /** The product page's period; empty days mean no product data yet. */
 export interface ProductWindow { days: number; from: string; to: string; prevFrom: string; prevTo: string }
 export interface DayValue { day: string; value: number }
+/** GA4 users are sums of daily counts throughout the traffic page. */
+export interface TrafficTotals {
+  sessions: number; users: number; engagedSessions: number; engagementRate: number; keyEvents: number;
+}
+export interface TrafficRow extends TrafficTotals { key: string; prevSessions: number; share: number }
+export interface TrafficSummary {
+  siteId: number; property: string; window: ProductWindow; newestDay: string;
+  current: TrafficTotals; previous: TrafficTotals; daily: DayValue[]; prevDaily: DayValue[];
+  landing: TrafficRow[]; channels: TrafficRow[];
+}
+export type SearchSource = "google" | "bing";
+export interface PageStat { page: string; clicks: number; impressions: number; ctr: number; position: number; prevClicks: number }
+export interface GoogleSearchSummary {
+  siteId: number; property: string; window: ProductWindow; newestDay: string;
+  current: Totals; previous: Totals; daily: DayPoint[]; prevDaily: DayPoint[]; queries: QueryStat[]; pages: PageStat[];
+}
+export interface BingTrafficTotals { clicks: number; impressions: number; ctr: number }
+export interface BingTrafficRow extends BingTrafficTotals { key: string; position: number; prevImpressions: number }
+export interface BingTrafficSummary {
+  siteId: number; bingSite: string; window: ProductWindow; newestDay: string; earliestDay: string;
+  current: BingTrafficTotals; previous: BingTrafficTotals; daily: DayPoint[]; prevDaily: DayPoint[];
+  queries: BingTrafficRow[]; pages: BingTrafficRow[];
+}
 export interface EventTypeRow { type: string; description: string; events: number; people: number; prevEvents: number; daily: number[] }
 export interface ProductSummary {
   info: ProductInfo; window: ProductWindow; tiles: Tile[];

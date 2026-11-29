@@ -1,12 +1,12 @@
 import { Browser, Clipboard, Events, type CancellablePromise } from "@wailsio/runtime";
 import {
   AccountService, AgentService, BingService, CollectorService, GoogleService, HealthService, InfoService, KeywordService, ModelService, NoticeService,
-  OverviewService, PortfolioService, ProductService, ReportService, SiteService, SyncService, TaskService,
+  OverviewService, SearchService, PortfolioService, ProductService, ReportService, SiteService, SyncService, TaskService, TrafficService,
 } from "../bindings/github.com/sitemoment/sitemoment-desktop/internal/app";
 import type {
   Account, BingSite, CloudQuote, CollectorStats, CollectorView, Connection, FetchResult, GAProperty, HealthView, Info, KeywordKind, KeywordList,
   ModelSettings, NoticeList, Overview, PageFilter, Portfolio, PageList, Property, Report, RunView, SessionView, Site, SiteHealth, SiteProgress, SpendMode,
-  SyncStatus, TaskView, Transcript,
+  SyncStatus, TaskView, GoogleSearchSummary, TrafficSummary, BingTrafficSummary, Transcript,
 } from "./types";
 import type { ProductAI, ProductErrorDetail, ProductErrors, ProductEvents, ProductInfo, ProductRequests, ProductSummary } from "./types";
 import { Service as UpdateService } from "../bindings/github.com/sitemoment/sitemoment-desktop/internal/updates";
@@ -62,6 +62,9 @@ export const api = {
   setSyncPaused: (paused: boolean) => call<void>(SyncService.SetPaused(paused)),
   syncProgress: () => call<SiteProgress[]>(SyncService.Progress()),
   overview: (id: number, days: number) => call<Overview>(OverviewService.Get(id, days)),
+  googleSearch: (id: number, days: number) => call<GoogleSearchSummary>(SearchService.Google(id, days)),
+  trafficSummary: (id: number, days: number) => call<TrafficSummary>(TrafficService.Summary(id, days)),
+  bingTraffic: (id: number, days: number) => call<BingTrafficSummary>(TrafficService.Bing(id, days)),
   portfolio: (days: number) => call<Portfolio>(PortfolioService.Get(days)),
   // Product data (MXDP). The token goes to the keychain on the Go side and is never returned.
   productInfo: (siteId: number) => call<ProductInfo>(ProductService.Info(siteId)),

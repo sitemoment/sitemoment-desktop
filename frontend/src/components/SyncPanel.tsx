@@ -40,10 +40,10 @@ export function SyncPanel() {
       <h2>同步</h2>
       <div className="row">
         <label className="check">
-          <input type="checkbox" checked={paused} onChange={(e) => toggle(e.target.checked)} /> 暂停自动同步
+          <input type="checkbox" checked={paused} onChange={(e) => toggle(e.target.checked)} /> 暂停同步（含手动同步和新绑定的数据源）
         </label>
       </div>
-      <p className="hint">暂停后，Search Console / GA4 / Bing / 产品数据都不会再自动或手动同步，直到取消暂停；担心触发限流时可以先暂停。</p>
+      <p className="hint">暂停后，Search Console / GA4 / Bing / 产品数据都不会再同步，新绑定的数据源也需取消暂停后才开始同步；担心触发限流时可以先暂停。</p>
       {msg && <p className="error">{msg}</p>}
       {rows.length > 0 && (
         <table className="qtable sync-progress">

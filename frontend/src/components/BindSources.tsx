@@ -1,33 +1,39 @@
 import { useEffect, useState } from "react";
 import { api, errText } from "../api";
 import { fmtDateTime, guessBingSite, guessGAProperty, scopesText } from "../format";
+import { PAUSED_BINDING_NOTE } from "../site-sources";
 import type { BingSite, Connection, GAProperty, ProductInfo, Site } from "../types";
 
-type Props = { site: Site; onChanged: () => void; onError: (msg: string) => void };
+type Props = { site: Site; paused?: boolean; onChanged: () => void; onError: (msg: string) => void };
+
+function BindingPaused({ bound, paused }: { bound: string; paused?: boolean }) {
+  return bound && paused ? <small className="binding-note" role="status">{PAUSED_BINDING_NOTE}</small> : null;
+}
 
 /** The site's data sources: Search Console (bound on its own page), GA4, Bing and product data (MXDP). */
-export function BindSources({ site, onChanged }: { site: Site; onChanged: () => void }) {
+export function BindSources({ site, paused, onChanged, only }: { site: Site; paused?: boolean; onChanged: () => void; only?: "ga" | "bing" }) {
   const [err, setErr] = useState("");
   return (
     <section className="panel">
       <h2>数据源</h2>
-      <div className="src-row">
+      {!only && <div className="src-row">
         <span className="src-name">Search Console</span>
         <span className="mono">{site.gscProperty || "未绑定"}</span>
-      </div>
-      <BindGA site={site} onChanged={onChanged} onError={setErr} />
-      <BindBing site={site} onChanged={onChanged} onError={setErr} />
-      <BindMXDP site={site} onChanged={onChanged} onError={setErr} />
+        <BindingPaused bound={site.gscProperty} paused={paused} />
+      </div>}
+      {(!only || only === "ga") && <BindGA site={site} paused={paused} onChanged={onChanged} onError={setErr} />}
+      {(!only || only === "bing") && <BindBing site={site} paused={paused} onChanged={onChanged} onError={setErr} />}
+      {!only && <BindMXDP site={site} paused={paused} onChanged={onChanged} onError={setErr} />}
       {err && <p className="error">{err}</p>}
-      <p className="src-note">
-        GA4、Bing 和产品数据也只保存在这台电脑上。绑定后立即开始同步：GA4 回填 16 个月，Bing 只提供最近几个月；产品数据（MXDP）填产品地址和只读
+      {only ? <p className="src-note">数据只保存在这台电脑上。{paused ? "同步已暂停，到 设置 → 同步 取消暂停。" : "绑定后立即开始同步。"}</p> : <p className="src-note">
+        GA4、Bing 和产品数据也只保存在这台电脑上。{paused ? "同步已暂停，绑定后需到 设置 → 同步 取消暂停。" : "绑定后立即开始同步。"}GA4 回填 16 个月，Bing 只提供最近几个月；产品数据（MXDP）填产品地址和只读
         token，token 存在系统钥匙串里。
-      </p>
+      </p>}
     </section>
   );
 }
 
-function BindGA({ site, onChanged, onError }: Props) {
+function BindGA({ site, paused, onChanged, onError }: Props) {
   const [editing, setEditing] = useState(false);
   const [conns, setConns] = useState<Connection[] | null>(null);
   const [account, setAccount] = useState("");
@@ -73,6 +79,7 @@ function BindGA({ site, onChanged, onError }: Props) {
         <span className="grow" />
         <button className="btn" onClick={() => setEditing(true)}>{site.gaProperty ? "更换" : "绑定"}</button>
         {site.gaProperty && <button className="btn" onClick={() => save("", "")}>解绑</button>}
+        <BindingPaused bound={site.gaProperty} paused={paused} />
       </div>
     );
   }
@@ -102,7 +109,7 @@ function BindGA({ site, onChanged, onError }: Props) {
   );
 }
 
-function BindBing({ site, onChanged, onError }: Props) {
+function BindBing({ site, paused, onChanged, onError }: Props) {
   const [editing, setEditing] = useState(false);
   const [keys, setKeys] = useState<Connection[] | null>(null);
   const [account, setAccount] = useState("");
@@ -148,6 +155,7 @@ function BindBing({ site, onChanged, onError }: Props) {
         <span className="grow" />
         <button className="btn" onClick={() => setEditing(true)}>{site.bingSite ? "更换" : "绑定"}</button>
         {site.bingSite && <button className="btn" onClick={() => save("", "")}>解绑</button>}
+        <BindingPaused bound={site.bingSite} paused={paused} />
       </div>
     );
   }
@@ -178,7 +186,7 @@ function BindBing({ site, onChanged, onError }: Props) {
 /** The product data (MXDP) row: the product's address and a read token.
  * The token is only sent to ProductService.Connect (which keeps it in the
  * keychain); it is never shown again, and the field is cleared afterwards. */
-export function BindMXDP({ site, onChanged, onError }: Props) {
+export function BindMXDP({ site, paused, onChanged, onError }: Props) {
   const [editing, setEditing] = useState(false);
   const [info, setInfo] = useState<ProductInfo | null>(null);
   // The info request has answered (or failed): stop saying it is loading.
@@ -242,6 +250,7 @@ export function BindMXDP({ site, onChanged, onError }: Props) {
         <span className="grow" />
         <button className="btn" onClick={() => { setBase(site.mxdpBase || ""); setEditing(true); }}>{site.mxdpBase ? "更换" : "绑定"}</button>
         {site.mxdpBase && <button className="btn" onClick={disconnect}>解绑</button>}
+        <BindingPaused bound={site.mxdpBase} paused={paused} />
       </div>
     );
   }
