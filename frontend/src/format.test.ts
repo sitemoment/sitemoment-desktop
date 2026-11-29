@@ -65,6 +65,9 @@ describe("M2 formatting", () => {
     expect(fmtCredits(3000)).toBe("3,000");
     expect(fmtCredits(0.5)).toBe("0.5");
     expect(fmtCredits(1234.5)).toBe("1,234.5");
+    expect(fmtCredits(0.01)).toBe("0.01");
+    expect(fmtCredits(0.04)).toBe("0.04");
+    expect(fmtCredits(1234.567)).toBe("1,234.57");
   });
   it("notes where a keyword number came from", () => {
     expect(metricNote({ value: 1900, source: "sitemoment", at: 1790000000 })).toBe("SiteMoment · 2026-09-21");

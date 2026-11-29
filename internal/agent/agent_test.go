@@ -532,8 +532,49 @@ func TestStopEndsTheTurn(t *testing.T) {
 	}
 	msgs, err := r.st.AgentMessages(ctx, r.sess.ID)
 	ok(t, err)
-	if last := msgs[len(msgs)-1]; last.Content != stopNote || r.session(t).Status != store.AgentIdle {
+	if last := msgs[len(msgs)-1]; last.Content != stopNote || last.TerminationReason != "stopped" || r.session(t).Status != store.AgentIdle {
 		t.Fatalf("after stop %+v", last)
+	}
+	tr, err := r.a.Transcript(ctx, r.sess.ID)
+	ok(t, err)
+	if last := tr.Items[len(tr.Items)-1]; last.Kind != "stopped" || last.Text != stopNote {
+		t.Fatalf("stop lost after reload: %+v", tr)
+	}
+}
+
+func TestFailedTurnsRemainInTranscriptAfterRetry(t *testing.T) {
+	for _, tt := range []struct {
+		name, reason, message string
+		err                   error
+	}{
+		{"network", "error", "connection lost", errors.New("connection lost")},
+		{"timeout", "timeout", "这一轮超时了", context.DeadlineExceeded},
+		{"credits", "credits_exhausted", "自己的模型 key", &llm.Error{Status: 402, Code: llm.CodeCreditsExhausted, Msg: "HTTP 402"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRig(t, ModeConfirm, func(context.Context, llm.Request) (*llm.Reply, error) {
+				return nil, tt.err
+			}, say("重试成功"))
+			r.send(t, "我的问题")
+			rows, err := r.st.AgentMessages(ctx, r.sess.ID)
+			ok(t, err)
+			if len(rows) != 2 || rows[1].TerminationReason != tt.reason || !strings.Contains(rows[1].Content, tt.message) {
+				t.Fatalf("terminal reason not stored: %+v", rows)
+			}
+			// Reconstruct without any event state, as on panel reopen/restart.
+			fresh := New(r.st, r.a.Models, nil, nil)
+			tr, err := fresh.Transcript(ctx, r.sess.ID)
+			ok(t, err)
+			if len(tr.Items) != 2 || tr.Items[1].Kind != "error" || tr.Items[1].Text != rows[1].Content || tr.Items[1].Turn != 1 {
+				t.Fatalf("error lost after reload: %+v", tr)
+			}
+			r.send(t, "我的问题")
+			tr, err = fresh.Transcript(ctx, r.sess.ID)
+			ok(t, err)
+			if len(tr.Items) != 4 || tr.Items[1].Kind != "error" || tr.Items[3].Kind != "answer" || tr.Items[3].Turn != 2 {
+				t.Fatalf("retry lost old terminal reason: %+v", tr)
+			}
+		})
 	}
 }
 

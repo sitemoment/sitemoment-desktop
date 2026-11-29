@@ -54,6 +54,12 @@ func (a *Agent) Transcript(ctx context.Context, id int64) (Transcript, error) {
 	tr := Transcript{Session: ViewOf(sess), Items: []Item{}}
 	for _, m := range msgs {
 		switch {
+		case m.TerminationReason != "":
+			kind := "error"
+			if m.TerminationReason == "stopped" {
+				kind = "stopped"
+			}
+			tr.Items = append(tr.Items, Item{Kind: kind, Turn: m.Turn, Text: m.Content, At: m.CreatedAt})
 		case m.Role == "user":
 			tr.Items = append(tr.Items, Item{Kind: "user", Turn: m.Turn, Text: m.Content, At: m.CreatedAt})
 		case m.Role == "assistant" && m.ToolCalls != "":
