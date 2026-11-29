@@ -1,7 +1,6 @@
 import { useQueryState } from "../query-state";
 import { useEffect, useState } from "react";
 import { api, errText, onEvent } from "../api";
-import { BindSources } from "../components/BindSources";
 import { ClicksChart } from "../components/ClicksChart";
 import { Kpi } from "../components/KpiRow";
 import { searchPoints } from "../search";
@@ -11,8 +10,8 @@ import type { BingTrafficRow, BingTrafficSummary, BingTrafficTotals, ProductWind
 
 const metrics: [keyof BingTrafficTotals, string][] = [["clicks", "点击"], ["impressions", "展示"], ["ctr", "CTR"]];
 
-export function BingTrafficView({ site, status, paused, onChanged, days }: {
-  site: Site; status?: SyncStatus; paused?: boolean; onChanged: () => void; days: number;
+export function BingTrafficView({ site, status, paused, days }: {
+  site: Site; status?: SyncStatus; paused?: boolean; days: number;
 }) {
   const [summary, setSummary] = useState<BingTrafficSummary | null>(null);
   const [metric, setMetric] = useQueryState<"clicks" | "impressions">("BingTraffic.metric", "clicks");
@@ -76,7 +75,6 @@ export function BingTrafficView({ site, status, paused, onChanged, days }: {
       <BingTrafficTable rows={s.pages} pages window={w} stale={stale} />
       <p className="src-note kw-msg">来自 Bing Webmaster，截至 {s.newestDay}，查询词和页面按周汇总，Bing 只提供最近几个月。{s.earliestDay && `本机最早记录：${s.earliestDay}（每日日期或周起始日，不代表完整覆盖）。`}</p>
     </>}
-    <BindSources only="bing" site={site} paused={paused} onChanged={onChanged} />
   </div>;
 }
 

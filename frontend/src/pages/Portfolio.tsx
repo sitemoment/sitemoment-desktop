@@ -41,7 +41,7 @@ function Cell({ row, k }: { row: PortfolioRow; k: PortfolioKey }) {
 }
 
 /** 全部站点: every site side by side; a row opens that site's overview. */
-export function PortfolioPage({ rev, onOpen }: { rev: number; onOpen: (siteId: number, days: number) => void }) {
+export function PortfolioPage({ rev, onOpen }: { rev: number | string; onOpen: (siteId: number, days: number) => void }) {
   const [days, setDays] = useQueryState("portfolio.days", 28, true);
   const [pf, setPf] = useState<Portfolio | null>(null);
   const [err, setErr] = useState("");

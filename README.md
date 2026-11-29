@@ -7,10 +7,17 @@
 
 ## 当前状态（2026-11-10）
 
-**AI 编程助手 P1（2026-11-29）**：同一个应用二进制支持 `mcp` 子命令（stdio，不开窗口、不启动同步），开发时用 `go run ./cmd/sitemoment-mcp`。在「设置 → AI 编程助手」打开总开关、按站点授权，再复制 Claude Code / Codex / Cursor 的安装配置。提供待修清单、问题详情、页面和搜索数据、SEO 手册、单页体检（支持 localhost）与免费 PageSpeed；不提供产品用户、事件、密钥、付费或写操作工具。本地验证后仍须上线复查。
+**导航与范围 P1（2026-11-29）**：标题栏使用独立站点标签（最多 12 个）；打开 A 后再开 B，各自保留页面、Google / Bing 子视图、时间范围、筛选、展开项、滚动和 Agent 会话。标签可拖动排序，重启从 `ui.tabs` / `ui.activeTab` 恢复；删除站点自动关闭相应标签，关闭最后一个会留下「全部站点」。
+
+- `⌘T`（Windows / Linux 为 `Ctrl+T`）打开站点，`⌘W` 关闭，`⌘1…⌘9`、`Ctrl+Tab` / `Ctrl+Shift+Tab` 切换。＋ 打开新标签，站点卡片 ▾ 替换当前标签；已打开的站点直接切过去。「全部站点」显示并排表，点行打开站点。
+- 绑定统一移到「站点设置」：Search Console、GA4、Bing、MXDP，以及本站 AI 编程助手授权和仓库、体检、删除。数据页未绑定时点「去站点设置绑定」直接定位对应行；未绑 GSC 不影响其他已绑定数据源的概览 tiles。
+- 标题栏 🔔 为通知，⚙ 打开按分类组织的全局设置，完成 / Esc 回到原标签。Google / Bing 账号显示被哪些站点使用；站点分类可添加、删除和排序（`ui.siteOrder`）。AI 模型、同步、网络、更新、通知、隐私沿用现有组件。
+- 标签页面使用 `hidden` 保持挂载，后台请求与事件继续；隐藏产品页暂停 5 秒轮询，回到页面立即刷新。Agent 会话跟随标签，「全部站点」使用跨站点会话。
+
+**AI 编程助手 P1（2026-11-29）**：同一个应用二进制支持 `mcp` 子命令（stdio，不开窗口、不启动同步），开发时用 `go run ./cmd/sitemoment-mcp`。在「全局设置 → AI 编程助手」打开总开关，在各站点「站点设置」授权，再复制 Claude Code / Codex / Cursor 的安装配置。提供待修清单、问题详情、页面和搜索数据、SEO 手册、单页体检（支持 localhost）与免费 PageSpeed；不提供产品用户、事件、密钥、付费或写操作工具。本地验证后仍须上线复查。
 
 - 站点依次按显式 `site`、关联仓库、仓库根 `.sitemoment`、本地 git origin 与 MXDP repository 匹配、唯一站点确定；不匹配时返回已授权站点和说明。
-- 设置页可关联仓库、写 `.sitemoment`、导出项目技能、复制 AGENTS.md 片段、测试连接和查看最近 200 条调用（保留 30 天）。写操作与修复闭环留待 P2；Windows 客户端 stdio 仍需实机验收。
+- 站点设置可关联仓库、写 `.sitemoment`；全局设置可导出项目技能、复制 AGENTS.md 片段、测试连接和查看最近 200 条调用（保留 30 天）。写操作与修复闭环留待 P2；Windows 客户端 stdio 仍需实机验收。
 
 **M0 结论**（详见 [`docs/spikes/2026-11-m0-collector.md`](docs/spikes/2026-11-m0-collector.md)）：引导页 → `wails:runtime:ready` → `SetURL` → 导航完成 → `ExecJS` → `RawMessageHandler` → `collect.Verify` 这条传输链路在 macOS 上走通，包括连续多次导航后 `ExecJS` 仍然生效。Windows 未测（没有 Windows 机器）。Google 搜索结果页的 DOM 已变化，相关搜索修好了，但 organic 结果的落地页 URL 大多提取不出来（`/url?q=` 变成了不透明 token，也没有 `<cite>` 元素），M3 真正做采集器时需要重新解决。
 
@@ -26,7 +33,7 @@
 **M2 已完成的功能**（分支 `m2`，后端改动在仓库 `sitemoment` 的分支 `desktop-m2`）：
 - GA4：用同一个 Google 授权列出媒体资源（Admin API `accountSummaries`），每个站点绑定一个媒体资源，按天同步会话、用户、互动会话、关键事件，以及着陆页和默认渠道组，回填 16 个月，最近 3 天每 6 小时重拉。
 - Bing Webmaster：在设置里粘贴 API key（存系统钥匙串，名字 `bing-<后4位>`），每个站点绑定一个 Bing 站点；每 12 小时整体刷新每天的流量和按周的查询、页面数据（Bing 只提供最近几个月）。
-- 概览页多出 GA4「会话」和 Bing「点击」KPI；底部「数据源」面板绑定 / 更换 / 解绑 GA4 和 Bing。
+- 概览页多出 GA4「会话」和 Bing「点击」KPI；「站点设置 → 数据源」绑定 / 更换 / 解绑 GA4 和 Bing。
 - 关键词工作台：目标词、场景词手动添加，「意外流量」自动取 Search Console 最近 28 天展示量前 200 的查询；每个词显示 GSC 平均排名和展示；「取数 · Bing」用 Bing 关键词数据填搜索量（免费，近 4 周精确匹配）；「取数 · SiteMoment」先报价再确认，用 SiteMoment 数据（web.cafe `lookup_keywords`）填搜索量、KD、CPC，扣本月积分。每个数字都记录来源和日期，付费数据不会被 Bing 数据覆盖。服务端认为某次请求无论如何都会超过单次调用预算时，会在报价和目录里标 `tooLarge`；客户端据此直接拒绝，不会弹出「确认扣积分」的对话框。
 - 状态栏显示本月 SiteMoment 额度（已用 / 总额）。
 

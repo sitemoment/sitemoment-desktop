@@ -1,8 +1,7 @@
 import { useQueryState } from "../query-state";
 import { useEffect, useState } from "react";
 import { api, errText, onEvent } from "../api";
-import { BindGSC } from "../components/BindGSC";
-import { BindSources } from "../components/BindSources";
+import { BindingRequired } from "../navigation";
 import { ClicksChart } from "../components/ClicksChart";
 import { HealthPanel } from "../components/HealthPanel";
 import { KpiRow, TilesRow } from "../components/KpiRow";
@@ -16,8 +15,8 @@ import type { Overview, Site, SyncProgress, SyncStatus, SearchSource } from "../
 // progress events too, but throttled: a backfill can emit one per request.
 const PROGRESS_REFRESH_INTERVAL_MS = 5000;
 
-export function OverviewPage({ site, status, paused, onChanged, onOpenHealth, onOpenTraffic, onOpenSearch, onOpenProgress }: {
-  site: Site; status?: SyncStatus; paused?: boolean; onChanged: () => void; onOpenHealth: () => void; onOpenTraffic: (days: number) => void; onOpenSearch: (source: SearchSource, days: number) => void; onOpenProgress: () => void;
+export function OverviewPage({ site, status, paused, onOpenHealth, onOpenTraffic, onOpenSearch, onOpenProgress }: {
+  site: Site; status?: SyncStatus; paused?: boolean; onOpenHealth: () => void; onOpenTraffic: (days: number) => void; onOpenSearch: (source: SearchSource, days: number) => void; onOpenProgress: () => void;
 }) {
   const [days, setDays] = useQueryState("overview.days", 28, true);
   const [ov, setOv] = useState<Overview | null>(null);
@@ -57,11 +56,7 @@ export function OverviewPage({ site, status, paused, onChanged, onOpenHealth, on
   const kpis = overviewKpis(site, ov);
   const tilesOnly = kpis === "tiles" && ov ? <TilesRow tiles={ov.tiles} onOpenTraffic={openTraffic} onOpenSearch={openSearch} /> : null;
   if (!site.gscProperty) {
-    return (
-      <BindGSC site={site} onBound={onChanged} lead={<>{feedback}<div className={stale ? "stale" : ""}>{tilesOnly}</div></>}>
-        <BindSources site={site} paused={paused} onChanged={onChanged} />
-      </BindGSC>
-    );
+    return <div className="content">{feedback}{tilesOnly && <div className={"kw-msg" + (stale ? " stale" : "")}>{tilesOnly}</div>}<BindingRequired source="gsc" /><HealthPanel site={site} wide onOpen={onOpenHealth} /></div>;
   }
   return (
     <>
@@ -112,7 +107,6 @@ export function OverviewPage({ site, status, paused, onChanged, onOpenHealth, on
             </section>
           </>
         )}
-        <BindSources site={site} paused={paused} onChanged={onChanged} />
       </div>
     </>
   );

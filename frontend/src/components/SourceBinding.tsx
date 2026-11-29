@@ -5,6 +5,7 @@ import { guessBingSite, guessGAProperty, guessProperty } from "../format";
 import { PAUSED_BINDING_NOTE } from "../site-sources";
 import type { Connection, Site } from "../types";
 import { useConfirmation } from "./ConfirmDialog";
+import { useTabActive } from "../navigation";
 import { GoogleAuthLink } from "./GoogleAuthLink";
 
 type Source = "gsc" | "ga" | "bing";
@@ -16,6 +17,7 @@ type Resource = { value: string; label: string };
 export function SourceBinding({ source, site, onChanged, paused, initialEditing = false }: {
   source: Source; site: Site; onChanged: () => void; paused?: boolean; initialEditing?: boolean;
 }) {
+  const active = useTabActive();
   const label = labels[source];
   const bound = source === "gsc" ? site.gscProperty : source === "ga" ? site.gaProperty : site.bingSite;
   const owner = source === "gsc" ? site.googleAccount : source === "ga" ? site.gaAccount : site.bingAccount;
@@ -47,7 +49,7 @@ export function SourceBinding({ source, site, onChanged, paused, initialEditing 
       setAccount((a) => items.some((c) => c.account === a) ? a : items.some((c) => c.account === owner) ? owner : items[0]?.account || "");
     }, (e) => { if (live) setAccountError(errText(e)); });
     return () => { live = false; };
-  }, [source, owner, accountVersion]);
+  }, [source, owner, accountVersion, active]);
   useEffect(() => {
     if (!editing || source === "bing") return;
     let live = true;

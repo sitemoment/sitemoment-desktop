@@ -49,7 +49,7 @@ afterEach(async () => {
 
 it("defaults to Google and switches to Bing", async () => {
   const onSourceChange = vi.fn();
-  await render(<SearchPage site={site} onChanged={() => {}} onSourceChange={onSourceChange} />);
+  await render(<SearchPage site={site} onSourceChange={onSourceChange} />);
   expect(sourceButton("Google").getAttribute("aria-pressed")).toBe("true");
   expect(api.googleSearch).toHaveBeenCalledWith(1, 28);
   await click(sourceButton("Bing"));
@@ -58,34 +58,34 @@ it("defaults to Google and switches to Bing", async () => {
   expect(onSourceChange).toHaveBeenCalledWith("bing");
 });
 it("opens the requested Bing subview directly", async () => {
-  await render(<SearchPage site={site} initialSource="bing" onChanged={() => {}} onSourceChange={() => {}} />);
+  await render(<SearchPage site={site} initialSource="bing" onSourceChange={() => {}} />);
   expect(sourceButton("Bing").getAttribute("aria-pressed")).toBe("true");
   expect(api.googleSearch).not.toHaveBeenCalled();
 });
 it("shows the only bound source and offers GSC binding from its unbound button", async () => {
-  await render(<SearchPage site={{ ...site, gscProperty: "" }} onChanged={() => {}} onSourceChange={() => {}} />);
+  await render(<SearchPage site={{ ...site, gscProperty: "" }} onSourceChange={() => {}} />);
   expect(sourceButton("Bing").getAttribute("aria-pressed")).toBe("true");
   expect(sourceButton("Google").textContent).toContain("未绑定");
   await click(sourceButton("Google"));
-  expect(container.textContent).toContain("连接 Search Console");
+  expect(container.textContent).toContain("去站点设置绑定");
   expect(api.googleSearch).not.toHaveBeenCalled();
 });
 it("offers both bindings when neither source is bound", async () => {
-  await render(<SearchPage site={{ ...site, gscProperty: "", bingSite: "" }} onChanged={() => {}} onSourceChange={() => {}} />);
-  expect(container.textContent).toContain("连接 Search Console");
-  expect(Array.from(container.querySelectorAll(".src-name")).map((el) => el.textContent)).toContain("Bing");
+  await render(<SearchPage site={{ ...site, gscProperty: "", bingSite: "" }} onSourceChange={() => {}} />);
+  expect(container.textContent).toContain("去站点设置绑定");
+  expect(container.querySelectorAll(".source-editor")).toHaveLength(0);
   expect(api.googleSearch).not.toHaveBeenCalled();
   expect(api.bingTraffic).not.toHaveBeenCalled();
 });
 it("disables sync while paused and forwards period changes", async () => {
-  await render(<SearchPage site={site} paused onChanged={() => {}} onSourceChange={() => {}} />);
+  await render(<SearchPage site={site} paused onSourceChange={() => {}} />);
   expect(container.querySelector<HTMLButtonElement>(".toolbar > .btn")?.disabled).toBe(true);
   await click(container.querySelector<HTMLButtonElement>('[aria-label="搜索时间范围"] button')!);
   expect(api.googleSearch).toHaveBeenLastCalledWith(1, 7);
   expect(api.syncNow).not.toHaveBeenCalled();
 });
 it("offers only GA4 binding on traffic even when Bing is bound", async () => {
-  await render(<TrafficPage site={site} onChanged={() => {}} />);
+  await render(<TrafficPage site={site} />);
   expect(container.textContent).toContain("绑定 GA4");
   expect(container.textContent).not.toContain("Bing");
   expect(api.bingTraffic).not.toHaveBeenCalled();

@@ -8,7 +8,7 @@ import type { HealthView, Issue, PageFilter, PageList, Site } from "../types";
 const filters: [PageFilter, string][] = [["all", "全部"], ["error", "报错"], ["noindex", "noindex"], ["redirect", "跳转"], ["not_indexed", "未收录"]];
 
 function IssueRow({ is }: { is: Issue }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useQueryState(`issue:${is.crawlId}:${is.code}`, false);
   return (
     <li>
       <span className={"pri pri-" + is.severity}>{is.severity.toUpperCase()}</span>
@@ -24,7 +24,7 @@ function IssueRow({ is }: { is: Issue }) {
 }
 
 /** 体检: the latest daily check, its history and the pages it remembers. */
-export function HealthPage({ site, openId }: { site: Site; openId?: number | null }) {
+export function HealthPage({ site, openId, openRevision }: { site: Site; openId?: number | null; openRevision?: number }) {
   const { view, err, run } = useHealth(site.id);
   const [filter, setFilter] = useQueryState<PageFilter>("filter", "all");
   const [contains, setContains] = useQueryState("contains", "");
@@ -34,7 +34,7 @@ export function HealthPage({ site, openId }: { site: Site; openId?: number | nul
   const [historical, setHistorical] = useState<HealthView | null>(null);
   const [historyError, setHistoryError] = useState("");
   const [loading, setLoading] = useState(false);
-  useEffect(() => { if (openId != null) setChosen(openId); }, [openId, setChosen]);
+  useEffect(() => { if (openId != null) setChosen(openId); }, [openId, openRevision, setChosen]);
   useEffect(() => {
     if (chosen === null) { setHistorical(null); setHistoryError(""); return; }
     let live = true;

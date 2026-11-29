@@ -1,7 +1,7 @@
 import { useQueryState } from "../query-state";
 import { useEffect, useState } from "react";
 import { api, errText, onEvent } from "../api";
-import { BindSources } from "../components/BindSources";
+import { BindingRequired } from "../navigation";
 import { ClicksChart } from "../components/ClicksChart";
 import { Kpi } from "../components/KpiRow";
 import { fmtCompact, fmtInt, fmtPct } from "../format";
@@ -13,17 +13,17 @@ const metrics: [keyof TrafficTotals, string][] = [
 ];
 
 type TrafficProps = {
-  site: Site; status?: SyncStatus; paused?: boolean; onChanged: () => void;
+  site: Site; status?: SyncStatus; paused?: boolean;
 };
 
-export function TrafficPage({ site, status, paused, onChanged }: TrafficProps) {
+export function TrafficPage({ site, status, paused }: TrafficProps) {
   const [days, setDays] = useQueryState("traffic.days", 28, true);
   const [syncError, setSyncError] = useState("");
   const running = status?.state === "running";
   if (!site.gaProperty) {
     return <div className="content">
       <div className="empty">这个站点还没有绑定 GA4。<br />绑定 GA4 媒体资源，即可查看站内流量。</div>
-      <BindSources only="ga" site={site} paused={paused} onChanged={onChanged} />
+      <BindingRequired source="ga" />
     </div>;
   }
   return <>
@@ -36,11 +36,11 @@ export function TrafficPage({ site, status, paused, onChanged }: TrafficProps) {
         onClick={() => { setSyncError(""); api.syncNow(site.id).catch((e) => setSyncError(errText(e))); }}>{paused ? "同步已暂停" : running ? "同步中…" : "立即同步"}</button>
     </div>
     {syncError && <div className="toolbar error" role="alert">{syncError}</div>}
-    <GA4TrafficView site={site} status={status} paused={paused} onChanged={onChanged} days={days} />
+    <GA4TrafficView site={site} status={status} paused={paused} days={days} />
   </>;
 }
 
-function GA4TrafficView({ site, status, paused, onChanged, days }: TrafficProps & { days: number }) {
+function GA4TrafficView({ site, status, paused, days }: TrafficProps & { days: number }) {
   const [summary, setSummary] = useState<TrafficSummary | null>(null);
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
@@ -104,7 +104,6 @@ function GA4TrafficView({ site, status, paused, onChanged, days }: TrafficProps 
         <TrafficTable rows={s.landing} channels={false} newestDay={s.newestDay} stale={stale} from={w.from} to={w.to} />
         <TrafficTable rows={s.channels} channels newestDay={s.newestDay} stale={stale} from={w.from} to={w.to} />
       </>}
-      <BindSources only="ga" site={site} paused={paused} onChanged={onChanged} />
     </div>
   );
 }

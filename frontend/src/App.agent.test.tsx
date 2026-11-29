@@ -6,7 +6,7 @@ import type { AgentEvent } from "./types";
 import App from "./App";
 
 const { api, listeners } = vi.hoisted(() => ({
-  api: { account: vi.fn(), sites: vi.fn(), info: vi.fn(), syncStatuses: vi.fn(), syncPaused: vi.fn(), collectorStats: vi.fn(), healthScores: vi.fn() },
+  api: { account: vi.fn(), sites: vi.fn(), info: vi.fn(), syncStatuses: vi.fn(), syncPaused: vi.fn(), collectorStats: vi.fn(), healthScores: vi.fn(), uiSettings: vi.fn(), saveUISettings: vi.fn(), needsHuman: vi.fn(), portfolio: vi.fn() },
   listeners: new Map<string, Set<(event: unknown) => void>>(),
 }));
 vi.mock("./api", () => ({ api, errText: String, isNetworkError: () => false, onEvent: (name: string, cb: (event: unknown) => void) => {
@@ -18,7 +18,6 @@ vi.mock("./agent/AgentPanel", () => ({ AgentPanel: () => <div data-agent /> }));
 vi.mock("./components/UpdateBar", () => ({ UpdateBar: () => null }));
 vi.mock("./components/Toasts", () => ({ Toasts: () => null }));
 vi.mock("./components/Notices", () => ({ Notices: () => null }));
-vi.mock("./components/SitesPanel", () => ({ SitesPanel: () => null }));
 vi.mock("./components/StatusBar", () => ({ StatusBar: ({ account }: { account: { creditsUsed: number } | null }) => <div data-balance>{account?.creditsUsed}</div> }));
 
 let root: Root;
@@ -29,6 +28,7 @@ beforeEach(() => {
   listeners.clear();
   localStorage.clear();
   localStorage.setItem("agentOpen", "0");
+  api.uiSettings.mockResolvedValue({}); api.saveUISettings.mockResolvedValue(undefined); api.needsHuman.mockResolvedValue([]); api.portfolio.mockRejectedValue(new Error("no data"));
   api.account.mockResolvedValue({ signedIn: true, creditsUsed: 0 });
   api.sites.mockResolvedValue([]);
   api.info.mockResolvedValue(null);

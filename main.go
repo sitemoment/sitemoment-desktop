@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"time"
 	_ "time/tzdata" // Windows may lack a zoneinfo database; gscsync needs America/Los_Angeles
@@ -265,6 +266,7 @@ func main() {
 			application.NewService(&app.SearchService{Store: st}),
 			application.NewService(portfolio),
 			application.NewService(&app.KeywordService{Store: st, Cloud: cl, Bing: bingc, BingKeys: bingKeys}),
+			application.NewService(&app.UIService{Store: st}),
 			application.NewService(&app.InfoService{Version: version, DataDir: dir, DBPath: dbPath}),
 			application.NewService(&app.ModelService{Models: models}),
 			application.NewService(&app.AgentService{Agent: ag, Store: st}),
@@ -292,6 +294,32 @@ func main() {
 		Mac:              application.MacWindow{TitleBar: application.MacTitleBarHiddenInset, InvisibleTitleBarHeight: 34},
 	})
 	mainWin.Store(win)
+	// The macOS default File menu closes the window on Cmd+W. Route that
+	// native accelerator to the main tab; collector windows keep native Close.
+	if runtime.GOOS == "darwin" {
+		menu := application.NewMenu()
+		menu.AddRole(application.AppMenu)
+		file := menu.AddSubmenu("文件")
+		file.Add("打开站点").SetAccelerator("CmdOrCtrl+t").OnClick(func(*application.Context) {
+			if current := wapp.Window.Current(); current != nil && current.ID() == win.ID() {
+				dispatch("ui:shortcut", "open")
+			}
+		})
+		file.Add("关闭标签").SetAccelerator("CmdOrCtrl+w").OnClick(func(*application.Context) {
+			if current := wapp.Window.Current(); current != nil {
+				if current.ID() == win.ID() {
+					dispatch("ui:shortcut", "close")
+				} else {
+					current.Close()
+				}
+			}
+		})
+		for _, role := range []application.Role{application.EditMenu, application.ViewMenu, application.WindowMenu, application.HelpMenu} {
+			menu.AddRole(role)
+		}
+		wapp.Menu.Set(menu)
+	}
+
 	// Hidden collector windows would keep the app running after the main
 	// window closes.
 	win.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) { wapp.Quit() })

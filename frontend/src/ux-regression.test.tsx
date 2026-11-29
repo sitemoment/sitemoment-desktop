@@ -18,7 +18,6 @@ vi.mock("./api", () => ({
 }));
 vi.mock("./components/HealthPanel", () => ({ HealthPanel: () => null }));
 vi.mock("./components/ClicksChart", () => ({ ClicksChart: () => null }));
-vi.mock("./components/BindSources", () => ({ BindSources: () => null }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const site = { id: 1, host: "example.com", mxdpBase: "https://example.com/mxdp/v1" } as Site;
 const report = (id: number): Report => ({ id, siteId: 1, title: `Report ${id}`, from: "2026-11-01", to: "2026-11-07", origin: "weekly", createdAt: id, html: `<p>Report ${id}</p>`, markdown: "" });
@@ -118,7 +117,7 @@ it("shows product loading and throttles refreshes during a sync", async () => {
   const initial = deferred<ProductSummary>();
   vi.mocked(api.productSummary).mockReturnValue(initial.promise);
   const status = { siteId: 1, state: "running" as const, at: 1, requests: 0 };
-  await act(async () => root.render(<ProductPage site={site} status={status} onChanged={() => {}} />));
+  await act(async () => root.render(<ProductPage site={site} status={status} />));
   expect(host.textContent).toContain("正在读取产品数据");
   expect(host.textContent).toContain("已读取的内容会先展示");
   await act(async () => {
@@ -136,7 +135,7 @@ it("marks an old overview range after a failed switch and navigates with its dis
   const next = deferred<Overview>();
   vi.mocked(api.overview).mockResolvedValueOnce(overview).mockReturnValueOnce(next.promise).mockResolvedValue(overview);
   const open = vi.fn();
-  await act(async () => root.render(<OverviewPage site={boundSite} onChanged={() => {}} onOpenHealth={() => {}} onOpenTraffic={() => {}} onOpenSearch={open} onOpenProgress={() => {}} />));
+  await act(async () => root.render(<OverviewPage site={boundSite} onOpenHealth={() => {}} onOpenTraffic={() => {}} onOpenSearch={open} onOpenProgress={() => {}} />));
   await click("90d");
   expect(host.textContent).toContain("暂显示 28 天");
   expect(host.querySelector(".stale")).toBeTruthy();
@@ -146,4 +145,25 @@ it("marks an old overview range after a failed switch and navigates with its dis
   expect(open).toHaveBeenCalledWith("google", 28);
   await click("重试");
   expect(api.overview).toHaveBeenLastCalledWith(1, 90);
+});
+
+it("loads the saved report selection after restoring a tab", async () => {
+  vi.mocked(api.reports).mockResolvedValue([report(2), report(1)]);
+  vi.mocked(api.report).mockImplementation(async (id) => report(id));
+  const store: QueryStore = new Map([["reports:report", 1]]);
+  await act(async () => root.render(<QueryContext.Provider value={{ store, scope: "reports" }}><ReportsPage site={site} /></QueryContext.Provider>));
+  expect(host.querySelector("iframe")?.title).toBe("Report 1");
+  expect(api.report).toHaveBeenCalledWith(1);
+});
+
+it("keeps other source tiles visible on an overview without GSC, with binding only in site settings", async () => {
+  const unboundSite = { ...site, gscProperty: "", gaProperty: "properties/1", bingSite: "https://example.com/" };
+  vi.mocked(api.overview).mockResolvedValue({ site: unboundSite, days: 28, synced: false, tiles: [
+    { source: "ga", metric: "sessions", label: "会话", from: "", to: "", current: 12, previous: 10, daily: [] },
+    { source: "bing", metric: "bingClicks", label: "Bing 点击", from: "", to: "", current: 8, previous: 5, daily: [] },
+  ] } as unknown as Overview);
+  await act(async () => root.render(<OverviewPage site={unboundSite} onOpenHealth={() => {}} onOpenTraffic={() => {}} onOpenSearch={() => {}} onOpenProgress={() => {}} />));
+  expect(host.querySelectorAll(".kpi")).toHaveLength(2);
+  expect(host.textContent).toContain("去站点设置绑定");
+  expect(host.querySelector(".source-editor")).toBeNull();
 });

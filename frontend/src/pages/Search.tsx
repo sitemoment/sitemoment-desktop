@@ -1,8 +1,7 @@
 import { useQueryState } from "../query-state";
 import { useEffect, useState } from "react";
 import { api, errText, onEvent } from "../api";
-import { BindGSC } from "../components/BindGSC";
-import { BindSources } from "../components/BindSources";
+import { BindingRequired } from "../navigation";
 import { ClicksChart } from "../components/ClicksChart";
 import { GscKpis } from "../components/KpiRow";
 import { QueriesTable } from "../components/QueriesTable";
@@ -12,12 +11,12 @@ import { trafficDelta } from "../traffic";
 import type { GoogleSearchSummary, PageStat, ProductWindow, SearchSource, Site, SyncProgress, SyncStatus } from "../types";
 import { BingTrafficView } from "./BingTraffic";
 
-type Props = { site: Site; status?: SyncStatus; paused?: boolean; onChanged: () => void };
+type Props = { site: Site; status?: SyncStatus; paused?: boolean };
 
-export function SearchPage({ site, status, paused, onChanged, initialSource = "google", onSourceChange }: Props & {
+export function SearchPage({ site, status, paused, initialSource = "google", onSourceChange }: Props & {
   initialSource?: SearchSource; onSourceChange: (source: SearchSource) => void;
 }) {
-  const [preferred, setPreferred] = useState(initialSource);
+  const [preferred, setPreferred] = useQueryState("search.source", initialSource, true);
   const [binding, setBinding] = useState<SearchSource | null>(null);
   const [days, setDays] = useQueryState("search.days", 28, true);
   const [err, setErr] = useState("");
@@ -42,16 +41,13 @@ export function SearchPage({ site, status, paused, onChanged, initialSource = "g
         onClick={() => { setErr(""); api.syncNow(site.id).catch((e) => setErr(errText(e))); }}>{paused ? "同步已暂停" : running ? "同步中…" : "立即同步"}</button>
     </div>
     {err && <div className="toolbar error" role="alert">{err}</div>}
-    {!site.gscProperty && !site.bingSite ? <BindGSC site={site} onBound={onChanged}>
-      <BindSources only="bing" site={site} paused={paused} onChanged={onChanged} />
-    </BindGSC> : !bound ? source === "google" ? <BindGSC site={site} onBound={onChanged} />
-      : <div className="content"><BindSources only="bing" site={site} paused={paused} onChanged={onChanged} /></div>
+    {!bound ? <div className="content"><BindingRequired source={source === "google" ? "gsc" : "bing"} /></div>
       : source === "google" ? <GoogleSearchView site={site} status={status} paused={paused} days={days} />
-        : <BingTrafficView site={site} status={status} paused={paused} onChanged={onChanged} days={days} />}
+        : <BingTrafficView site={site} status={status} paused={paused} days={days} />}
   </>;
 }
 
-function GoogleSearchView({ site, status, paused, days }: Omit<Props, "onChanged"> & { days: number }) {
+function GoogleSearchView({ site, status, paused, days }: Props & { days: number }) {
   const [summary, setSummary] = useState<GoogleSearchSummary | null>(null);
   const [metric, setMetric] = useQueryState<"clicks" | "impressions">("Search.metric", "clicks");
   const [err, setErr] = useState("");

@@ -27,7 +27,7 @@ function deferred<T>() {
 let root: Root;
 let container: HTMLDivElement;
 const settings = vi.fn();
-const render = async (s = site) => { await act(async () => root.render(<AgentPanel site={s} account={null} modelRev={0} onOpenSettings={settings} />)); };
+const render = async (s = site, tabScope: "site" | "all" = "site") => { await act(async () => root.render(<AgentPanel site={s} tabScope={tabScope} account={null} modelRev={0} onOpenSettings={settings} />)); };
 const button = (text: string) => Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((el) => el.textContent === text)!;
 const click = async (el: HTMLElement) => { await act(async () => el.click()); };
 const choose = async (label: string, value: string) => {
@@ -126,11 +126,10 @@ it("binds deletion confirmation to its title and clears it on session and site c
 });
 
 it("clears deletion confirmation on site changes even in the all-sites scope", async () => {
-  localStorage.setItem("agentScope", "all");
-  await render();
+  await render(site, "all");
   await click(button("删除"));
   expect(button("确认删除")).toBeDefined();
-  await render({ ...site, id: 2 });
+  await render({ ...site, id: 2 }, "all");
   expect(button("确认删除")).toBeUndefined();
   expect(api.deleteSession).not.toHaveBeenCalled();
 });
@@ -219,4 +218,22 @@ it("passes the visible mode when creating a session with the plus button", async
   await click(container.querySelector('[title="新会话"]')!);
   expect(api.createSession).toHaveBeenCalledExactlyOnceWith(1, "free_only");
   expect(container.querySelector<HTMLSelectElement>('[aria-label="付费数据模式"]')?.value).toBe("free_only");
+});
+
+it("restores the tab's chosen session and reports selection and deletion", async () => {
+  const changed = vi.fn();
+  await act(async () => root.render(<AgentPanel site={site} tabScope="site" initialSessionId={2} onSessionChange={changed} account={null} modelRev={0} onOpenSettings={settings} />));
+  expect(container.querySelector<HTMLSelectElement>('[aria-label="会话"]')?.value).toBe("2");
+  expect(api.sessions).toHaveBeenCalledWith(1);
+  await choose("会话", "1"); expect(changed).toHaveBeenLastCalledWith(1);
+  await click(button("删除")); api.sessions.mockResolvedValue([]); await click(button("确认删除"));
+  expect(changed).toHaveBeenLastCalledWith(null);
+});
+
+it("uses cross-site sessions for the all-sites tab without a site prop", async () => {
+  api.sessions.mockResolvedValue([]);
+  await act(async () => root.render(<AgentPanel site={null} tabScope="all" account={null} modelRev={0} onOpenSettings={settings} />));
+  expect(api.sessions).toHaveBeenCalledWith(0);
+  expect(container.querySelector<HTMLTextAreaElement>("textarea")?.disabled).toBe(false);
+  expect(container.textContent).toContain("跨站点问 Agent");
 });

@@ -5,7 +5,7 @@ import type { Account, AgentEvent, Item, SessionView, Site, SpendMode } from "..
 import { ConfirmBar } from "./ConfirmBar";
 import { MarkdownView } from "./markdown";
 import { agentReducer, emptyAgent } from "./reducer";
-import { loadScope, saveScope, scopeSiteId, type AgentScope } from "./scope";
+import { scopeSiteId, type AgentScope } from "./scope";
 import { ToolCard } from "./ToolCard";
 
 const modeLabel: Record<SpendMode, string> = { free_only: "只用免费数据", confirm: "付费数据：先确认", auto: "付费数据：自动" };
@@ -44,9 +44,11 @@ function ItemView({ item, onRetry, onOpenSettings }: { item: Item; onRetry?: () 
 }
 
 /** The right-hand SEO Agent panel: sessions of the selected site, or (全部站点) sessions without a site that analyse every site. */
-export function AgentPanel({ site, account, modelRev, onOpenSettings }: {
+export function AgentPanel({ site, account, modelRev, onOpenSettings, tabScope, initialSessionId, onSessionChange }: {
   site: Site | null; account: Account | null; modelRev: number; onOpenSettings: () => void;
+  tabScope?: AgentScope; initialSessionId?: number | null; onSessionChange?: (id: number | null) => void;
 }) {
+  const selectedCallback = useRef(onSessionChange); selectedCallback.current = onSessionChange;
   const [sessions, setSessions] = useState<SessionView[]>([]);
   const [sessionId, setSessionId] = useState<number | null>(null);
   const [state, dispatch] = useReducer(agentReducer, emptyAgent);
@@ -64,9 +66,7 @@ export function AgentPanel({ site, account, modelRev, onOpenSettings }: {
   const sessionsRequest = useRef(0);
   const scopeRevision = useRef(0);
   const seededSession = useRef<number | null>(null);
-  const [scope, setScopeState] = useState<AgentScope>(() => loadScope());
-  const setScope = (s: AgentScope) => { saveScope(s); setScopeState(s); };
-  const siteId = scopeSiteId(site, scope);
+  const siteId = scopeSiteId(site, tabScope ?? "site");
   const all = siteId === 0;
   // The scope (site or 全部站点) the panel shows now: a session list that
   // comes back after the scope or the site changed is for the other scope.
@@ -113,7 +113,9 @@ export function AgentPanel({ site, account, modelRev, onOpenSettings }: {
     if (siteRef.current !== siteId || request !== sessionsRequest.current) return;
     setSessions(list);
     const want = keep !== undefined ? keep : sessionRef.current;
-    selectSession(want !== null && list.some((s) => s.id === want) ? want : list[0]?.id ?? null);
+    const selected = want !== null && list.some((s) => s.id === want) ? want : list[0]?.id ?? null;
+    selectSession(selected);
+    selectedCallback.current?.(selected);
   }, [siteId, selectSession]);
   const loadTranscript = useCallback(async (id: number) => {
     if (sessionRef.current !== id) return;
@@ -129,7 +131,7 @@ export function AgentPanel({ site, account, modelRev, onOpenSettings }: {
   // Reload the model label when the settings or the sign-in change.
   useEffect(loadModel, [loadModel, modelRev, account?.signedIn]);
   useEffect(() => {
-    loadSessions(null);
+    loadSessions(initialSessionId ?? null);
   }, [loadSessions]);
   useEffect(() => {
     if (sessionId === null) return;
@@ -149,6 +151,8 @@ export function AgentPanel({ site, account, modelRev, onOpenSettings }: {
     const el = logRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [state.items, state.streaming, state.pending]);
+
+  useEffect(() => { if (sessionId !== null) onSessionChange?.(sessionId); }, [sessionId, onSessionChange]);
 
   const session = state.session && state.session.id === sessionId ? state.session : null;
   const running = session?.status === "running";
@@ -246,7 +250,7 @@ export function AgentPanel({ site, account, modelRev, onOpenSettings }: {
           {model || <span className="st-warn">未配置模型</span>}
         </button>
       </div>
-      {site && (
+      {siteId !== null && (
         <div className="agent-sessions">
           <select aria-label="会话" value={sessionId ?? ""} disabled={busy} onChange={(e) => selectSession(e.target.value ? Number(e.target.value) : null)}>
             {sessions.length === 0 && <option value="">新会话</option>}
@@ -264,11 +268,11 @@ export function AgentPanel({ site, account, modelRev, onOpenSettings }: {
         </div>
       )}
       <div className="agent-log" ref={logRef}>
-        {!site && <p className="agent-empty">先在左侧选择或添加一个站点。</p>}
-        {site && state.items.length === 0 && !state.streaming && (all ? (
+        {siteId === null && <p className="agent-empty">先在左侧选择或添加一个站点。</p>}
+        {siteId !== null && state.items.length === 0 && !state.streaming && (all ? (
           <p className="agent-empty">跨站点问 Agent，比如「这个月哪个站点掉得最厉害？」。它会先看全部站点并排的数字，再深入单个站点的 GSC / GA4 / Bing 和产品数据，给出结论、依据、建议和验收。</p>
         ) : (
-          <p className="agent-empty">问 Agent 关于 {site.host} 的问题，比如「这个词卡在第二页，下一步怎么做？」。它会先查本机的 GSC / GA4 / Bing 数据和 Google 搜索结果，再给出结论、依据、建议和验收。</p>
+          <p className="agent-empty">问 Agent 关于 {site?.host} 的问题，比如「这个词卡在第二页，下一步怎么做？」。它会先查本机的 GSC / GA4 / Bing 数据和 Google 搜索结果，再给出结论、依据、建议和验收。</p>
         ))}
         {groups(state.items).map((g, i) => Array.isArray(g) ? (
           <div className="tools" key={i}>{g.map((it) => <ToolCard key={it.tool!.callId + it.turn} tool={it.tool!} />)}</div>
@@ -289,26 +293,21 @@ export function AgentPanel({ site, account, modelRev, onOpenSettings }: {
       </div></div>}
       <div className="composer">
         <div className="composer-box">
-          <textarea rows={2} value={text} disabled={!site} placeholder="问 Agent：比如「这周哪些页面掉得最厉害？」"
+          <textarea rows={2} value={text} disabled={siteId === null} placeholder="问 Agent：比如「这周哪些页面掉得最厉害？」"
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
             }} />
           <div className="composer-bar">
-            {site && (
-              <select className="chip" value={scope} disabled={running || busy || session?.status === "awaiting_confirm"} title="会话范围" onChange={(e) => setScope(e.target.value as AgentScope)}>
-                <option value="site">站点：{site.host}</option>
-                <option value="all">全部站点</option>
-              </select>
-            )}
-            <select className="chip" aria-label="付费数据模式" value={session?.spendMode ?? draftMode} disabled={!site || running || busy || (sessionId !== null && !session)} onChange={(e) => setMode(e.target.value as SpendMode)}>
+            <span className="chip">会话：{all ? "全部站点" : site?.host}</span>
+            <select className="chip" aria-label="付费数据模式" value={session?.spendMode ?? draftMode} disabled={siteId === null || running || busy || (sessionId !== null && !session)} onChange={(e) => setMode(e.target.value as SpendMode)}>
               {(Object.keys(modeLabel) as SpendMode[]).map((m) => <option key={m} value={m}>{modeLabel[m]}</option>)}
             </select>
             <span className="grow" />
             {running ? (
               <button className="send stop" aria-label="停止" title="停止" onClick={stop}>■</button>
             ) : (
-              <button className="send" aria-label="发送" title="发送（Enter）" disabled={busy || !text.trim() || !site || (sessionId !== null && !session)} onClick={() => send()}>↑</button>
+              <button className="send" aria-label="发送" title="发送（Enter）" disabled={busy || !text.trim() || siteId === null || (sessionId !== null && !session)} onClick={() => send()}>↑</button>
             )}
           </div>
         </div>

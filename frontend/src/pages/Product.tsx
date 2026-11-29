@@ -1,7 +1,7 @@
 import { useQueryState } from "../query-state";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errText, onEvent } from "../api";
-import { BindSources } from "../components/BindSources";
+import { BindingRequired, useTabActive } from "../navigation";
 import { ClicksChart } from "../components/ClicksChart";
 import { Spark, TileKpi } from "../components/KpiRow";
 import { cappedCount, change, codeLocation, fmtCompact, fmtDateTime, fmtInt, fmtMs, fmtPct, otherPeriod, repoLocation } from "../format";
@@ -25,7 +25,8 @@ const keepSamePeriod = <T extends Windowed>(days: number) => (cur: T | null) => 
 const staleClass = (d: Windowed | null, days: number) => (otherPeriod(d?.window.days, days) ? " stale" : "");
 
 /** 产品: the site's product data (MXDP) — users and events, errors, requests, AI calls. */
-export function ProductPage({ site, status, paused, onChanged }: { site: Site; status?: SyncStatus; paused?: boolean; onChanged: () => void }) {
+export function ProductPage({ site, status, paused }: { site: Site; status?: SyncStatus; paused?: boolean }) {
+  const active = useTabActive();
   const [days, setDays] = useQueryState("product.days", 28, true);
   const [sum, setSum] = useState<ProductSummary | null>(null);
   const [err, setErr] = useState("");
@@ -34,7 +35,7 @@ export function ProductPage({ site, status, paused, onChanged }: { site: Site; s
   const [loading, setLoading] = useState(true);
   const [rev, setRev] = useState(0);
   useEffect(() => {
-    if (!running) return;
+    if (!running || !active) return;
     let lastRefresh = Date.now();
     const refresh = () => {
       if (Date.now() - lastRefresh < 5000) return;
@@ -46,7 +47,9 @@ export function ProductPage({ site, status, paused, onChanged }: { site: Site; s
     const timer = setInterval(refresh, 5000);
     const off = onEvent<SyncProgress>("sync:progress", (p) => { if (p.siteId === site.id) refresh(); });
     return () => { clearInterval(timer); off(); };
-  }, [site.id, running]);
+  }, [site.id, running, active]);
+  const previousActive = useRef(active);
+  useEffect(() => { if (active && !previousActive.current) setRev((v) => v + 1); previousActive.current = active; }, [active]);
   useEffect(() => {
     if (!site.mxdpBase) return;
     let live = true;
@@ -63,9 +66,9 @@ export function ProductPage({ site, status, paused, onChanged }: { site: Site; s
       <div className="content">
         <div className="empty">
           这个站点还没有绑定产品数据。<br />
-          产品按 MXDP/1 提供用户、事件、错误、接口和 AI 调用数据时，在下面「数据源」的「产品数据（MXDP）」一行填产品地址和只读 token。
+          在站点设置连接 MXDP/1，即可查看用户、事件、错误、接口和 AI 调用数据。
         </div>
-        <BindSources site={site} paused={paused} onChanged={onChanged} />
+        <BindingRequired source="mxdp" />
       </div>
     );
   }
@@ -107,7 +110,6 @@ export function ProductPage({ site, status, paused, onChanged }: { site: Site; s
             )}
           </>
         )}
-        <BindSources site={site} paused={paused} onChanged={onChanged} />
       </div>
     </>
   );

@@ -57,7 +57,7 @@ function TaskCard({ t, busy, act, highlighted }: { highlighted?: boolean; t: Tas
 }
 
 /** 任务: tasks with acceptance conditions, checked after every sync and health check. */
-export function TasksPage({ site, openId }: { site: Site; openId?: number | null }) {
+export function TasksPage({ site, openId, openRevision }: { site: Site; openId?: number | null; openRevision?: number }) {
   const [list, setList] = useState<TaskView[]>([]);
   const [auto, setAuto] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -65,13 +65,14 @@ export function TasksPage({ site, openId }: { site: Site; openId?: number | null
   const [err, setErr] = useState("");
   const [loaded, setLoaded] = useState(false);
   const highlighted = useRef<number | null>(null);
+  useEffect(() => { highlighted.current = null; }, [openRevision]);
   useEffect(() => {
     if (!openId || !loaded || !list.some((t) => t.id === openId) || highlighted.current === openId) return;
     const el = document.getElementById(`task-${openId}`);
     el?.scrollIntoView({ block: "center" });
     el?.focus({ preventScroll: true });
     highlighted.current = openId;
-  }, [openId, list, loaded]);
+  }, [openId, openRevision, list, loaded]);
   const load = useCallback(() => {
     api.tasks(site.id).then((l) => { setList(l ?? []); setLoaded(true); }, (e) => setErr(errText(e)));
   }, [site.id]);

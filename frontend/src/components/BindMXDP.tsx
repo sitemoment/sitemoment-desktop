@@ -4,32 +4,12 @@ import { fmtDateTime, scopesText } from "../format";
 import { PAUSED_BINDING_NOTE } from "../site-sources";
 import type { ProductInfo, Site } from "../types";
 
-import { SourceBinding } from "./SourceBinding";
 import { useConfirmation } from "./ConfirmDialog";
 
 type Props = { site: Site; paused?: boolean; onChanged: () => void; onError: (msg: string) => void };
 
 function BindingPaused({ bound, paused }: { bound: string; paused?: boolean }) {
   return bound && paused ? <small className="binding-note" role="status">{PAUSED_BINDING_NOTE}</small> : null;
-}
-
-/** The site's data source bindings and their local data handling. */
-export function BindSources({ site, paused, onChanged, only }: { site: Site; paused?: boolean; onChanged: () => void; only?: "ga" | "bing" }) {
-  const [err, setErr] = useState("");
-  return (
-    <section className="panel">
-      <h2>数据源</h2>
-      {!only && site.gscProperty && <SourceBinding source="gsc" site={site} paused={paused} onChanged={onChanged} />}
-      {(!only || only === "ga") && <SourceBinding source="ga" site={site} paused={paused} onChanged={onChanged} />}
-      {(!only || only === "bing") && <SourceBinding source="bing" site={site} paused={paused} onChanged={onChanged} />}
-      {!only && <BindMXDP site={site} paused={paused} onChanged={onChanged} onError={setErr} />}
-      {err && <p className="error">{err}</p>}
-      {only ? <p className="src-note">数据只保存在这台电脑上。{paused ? "同步已暂停，到 设置 → 同步 取消暂停。" : "绑定后立即开始同步。"}</p> : <p className="src-note">
-        GA4、Bing 和产品数据也只保存在这台电脑上。{paused ? "同步已暂停，绑定后需到 设置 → 同步 取消暂停。" : "绑定后立即开始同步。"}GA4 回填 16 个月，Bing 只提供最近几个月；产品数据（MXDP）填产品地址和只读
-        token，token 存在系统钥匙串里。
-      </p>}
-    </section>
-  );
 }
 
 /** The product data (MXDP) row: the product's address and a read token.

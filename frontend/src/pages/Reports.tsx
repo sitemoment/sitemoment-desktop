@@ -6,7 +6,7 @@ import { fmtDateTime } from "../format";
 import type { Report, Site } from "../types";
 
 /** 报告: weekly reports (every 7 days, after the daily check), reports on demand, export. */
-export function ReportsPage({ site, openId }: { site: Site; openId?: number | null }) {
+export function ReportsPage({ site, openId, openRevision }: { site: Site; openId?: number | null; openRevision?: number }) {
   const [confirm, dialog] = useConfirmation();
   const [list, setList] = useState<Report[]>([]);
   const [cur, setCur] = useState<Report | null>(null);
@@ -18,11 +18,13 @@ export function ReportsPage({ site, openId }: { site: Site; openId?: number | nu
   const [newId, setNewId] = useState<number | null>(null);
   const [selectedId, setSelectedId] = useQueryState<number | null>("report", openId ?? null);
   const selected = useRef<number | null>(selectedId);
+  const opened = useRef<number | null>(null);
   const detailRequest = useRef(0);
   const listRequest = useRef(0);
   const known = useRef<Set<number> | null>(null);
   const open = useCallback((id: number) => {
     selected.current = id;
+    opened.current = id;
     setSelectedId(id);
     const seq = ++detailRequest.current;
     setLoading(true);
@@ -52,7 +54,7 @@ export function ReportsPage({ site, openId }: { site: Site; openId?: number | nu
         setCur(null);
         setLoading(false);
         setErr("这份报告已删除或不属于当前站点。");
-      } else if (id && (select !== undefined || selected.current === null)) open(id);
+      } else if (id && (select !== undefined || selected.current === null || opened.current !== id)) open(id);
       else if (!id) setCur(null);
     }, (e) => { if (seq === listRequest.current) setErr(errText(e)); });
   }, [site.id, open]);
@@ -60,7 +62,7 @@ export function ReportsPage({ site, openId }: { site: Site; openId?: number | nu
     load(openId ?? undefined);
     const off = onEvent<{ siteId: number }>("reports:changed", (e) => { if (e.siteId === site.id) load(undefined, true); });
     return () => { off(); ++detailRequest.current; ++listRequest.current; };
-  }, [site.id, openId, load]);
+  }, [site.id, openId, openRevision, load]);
 
   const run = (fn: () => Promise<void>) => {
     setBusy(true);

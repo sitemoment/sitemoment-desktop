@@ -2,12 +2,13 @@ import type { ReactNode } from "react";
 import { fmtBytes, fmtCredits, syncStatusLabel } from "../format";
 import type { Account, CollectorStats, Info, SyncProgress, SyncStatus } from "../types";
 
-export function StatusBar({ status, progress, info, siteId, account, collect, paused, onStop, onOpenProgress, children }: {
+export function StatusBar({ status, progress, info, siteId, account, collect, paused, onStop, onOpenProgress, children, siteHost, statuses }: {
+  siteHost?: string; statuses?: SyncStatus[];
   status?: SyncStatus; progress: SyncProgress | null; info: Info | null; siteId?: number; account?: Account | null;
   collect?: CollectorStats | null; paused?: boolean; onStop?: () => void; children?: ReactNode; onOpenProgress?: () => void;
 }) {
   const ownProgress = progress && progress.siteId === siteId ? progress : null;
-  const left = syncStatusLabel(status, Boolean(paused), ownProgress);
+  const left = statuses ? paused ? "全部站点：同步已暂停" : `全部站点：${statuses.filter((s) => s.state === "running").length} 个同步中 · ${statuses.filter((s) => s.state === "done").length} 个已完成 · ${statuses.filter((s) => s.state === "failed").length} 个失败` : `${siteHost ? siteHost + "：" : ""}${syncStatusLabel(status, Boolean(paused), ownProgress)}`;
   return (
     <div className="statusbar">
       <span>{left}</span>

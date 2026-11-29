@@ -3,7 +3,7 @@ import { api, onEvent } from "../api";
 import { fmtDateTime } from "../format";
 import type { Notice, NoticeList } from "../types";
 
-/** The status bar's notices button and list (in-app only; OS notifications come with M5). */
+/** The title bar's notices button and list (in-app only; OS notifications come with M5). */
 export function Notices({ onOpen }: { onOpen: (n: Notice) => void }) {
   const [list, setList] = useState<NoticeList>({ items: [], unread: 0 });
   const [open, setOpen] = useState(false);
@@ -19,7 +19,7 @@ export function Notices({ onOpen }: { onOpen: (n: Notice) => void }) {
   };
   return (
     <span className="notices">
-      <button className={"notice-btn" + (list.unread ? " on" : "")} onClick={() => setOpen(!open)}>通知 {list.unread || ""}</button>
+      <button className={"notice-btn" + (list.unread ? " on" : "")} aria-expanded={open} onClick={() => setOpen(!open)}>🔔 通知 {list.unread || ""}</button>
       {open && (
         <div className="notice-pop">
           <div className="row notice-top">

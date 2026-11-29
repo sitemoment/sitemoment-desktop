@@ -9,7 +9,7 @@ import type { Account, RunView } from "./types";
 const events = vi.hoisted(() => new Map<string, (data: any) => void>());
 vi.mock("@wailsio/runtime", () => ({ CancelError: class extends Error {} }));
 vi.mock("./api", () => ({
-  api: { account: vi.fn(), sites: vi.fn(), info: vi.fn(), syncStatuses: vi.fn(), syncPaused: vi.fn(), collectorStats: vi.fn(), needsHuman: vi.fn(), healthScores: vi.fn(), revealRun: vi.fn() },
+  api: { account: vi.fn(), sites: vi.fn(), info: vi.fn(), syncStatuses: vi.fn(), syncPaused: vi.fn(), collectorStats: vi.fn(), needsHuman: vi.fn(), healthScores: vi.fn(), revealRun: vi.fn(), uiSettings: vi.fn(), saveUISettings: vi.fn(), portfolio: vi.fn() },
   errText: (e: unknown) => e instanceof Error ? e.message : String(e),
   onEvent: (name: string, cb: (data: any) => void) => { events.set(name, cb); return () => events.delete(name); },
 }));
@@ -21,6 +21,7 @@ vi.mock("./components/Notices", () => ({ Notices: () => null }));
 let host: HTMLDivElement; let root: Root;
 beforeEach(() => {
   vi.resetAllMocks(); events.clear();
+  vi.mocked(api.uiSettings).mockResolvedValue({}); vi.mocked(api.saveUISettings).mockResolvedValue(undefined); vi.mocked(api.portfolio).mockRejectedValue(new Error("no data"));
   vi.mocked(api.sites).mockResolvedValue([]); vi.mocked(api.info).mockResolvedValue({ version: "test", dataDir: "", dbBytes: 0 });
   vi.mocked(api.syncStatuses).mockResolvedValue([]); vi.mocked(api.syncPaused).mockResolvedValue(false);
   vi.mocked(api.collectorStats).mockResolvedValue({ running: 0, queued: 0, today: [] }); vi.mocked(api.needsHuman).mockResolvedValue([]); vi.mocked(api.healthScores).mockResolvedValue([]);

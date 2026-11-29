@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { SettingsPage } from "./Settings";
+import { GlobalSettings } from "./GlobalSettings";
 import { TasksPage } from "./Tasks";
 import { ReportsPage } from "./Reports";
 import type { Report, Site, TaskView } from "../types";
@@ -36,7 +36,7 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
 it("lists all affected Google/Bing sites and explains site cascade deletion", async () => {
   const sites = [site, { ...site, id: 2, host: "ga-only.com", gscProperty: "", gaProperty: "properties/2", gaAccount: "shared", bingSite: "" }, { ...site, id: 3, host: "unaffected.com", googleAccount: "another", bingAccount: "another" }];
-  await render(<SettingsPage account={null} info={null} sites={sites} onAccount={() => {}} onLogin={() => {}} onSitesChanged={() => {}} onModelChanged={() => {}} onOpenOverview={() => {}} />);
+  await render(<GlobalSettings initialCategory="数据源账号" onDone={() => {}} onAdd={() => {}} account={null} info={null} sites={sites} onAccount={() => {}} onLogin={() => {}} onSitesChanged={() => {}} onModelChanged={() => {}} onOpenSiteSettings={() => {}} />);
   await click("断开");
   expect(api.disconnectGoogle).not.toHaveBeenCalled();
   expect(dialog().textContent).toContain("example.com"); expect(dialog().textContent).toContain("ga-only.com"); expect(dialog().textContent).not.toContain("unaffected.com");
@@ -47,7 +47,8 @@ it("lists all affected Google/Bing sites and explains site cascade deletion", as
   await click("删除", bingPanel);
   expect(dialog().textContent).toContain("example.com"); expect(dialog().textContent).not.toContain("ga-only.com");
   expect(api.removeBingKey).not.toHaveBeenCalled(); await click("取消", dialog());
-  const sitePanel = Array.from(panels).find((p) => p.querySelector("h2")?.textContent === "站点")!;
+  await click("站点", container.querySelector('[aria-label="设置分类"]')!);
+  const sitePanel = container.querySelector("section")!;
   await click("删除", sitePanel);
   for (const text of ["关键词", "会话", "任务", "报告", "系统钥匙串", "已导出的文件不受影响"]) expect(dialog().textContent).toContain(text);
   expect(api.removeSite).not.toHaveBeenCalled(); await click("删除站点及本地数据", dialog()); expect(api.removeSite).toHaveBeenCalledWith(1);
