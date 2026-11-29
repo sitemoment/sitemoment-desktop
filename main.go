@@ -246,6 +246,8 @@ func main() {
 			application.NewService(productSvc),
 			application.NewService(syncSvc),
 			application.NewService(&app.OverviewService{Store: st}),
+			application.NewService(&app.TrafficService{Store: st}),
+			application.NewService(&app.SearchService{Store: st}),
 			application.NewService(portfolio),
 			application.NewService(&app.KeywordService{Store: st, Cloud: cl, Bing: bingc, BingKeys: bingKeys}),
 			application.NewService(&app.InfoService{Version: version, DataDir: dir, DBPath: dbPath}),
