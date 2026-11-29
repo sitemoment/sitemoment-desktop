@@ -1,3 +1,4 @@
+import { useQueryState } from "../query-state";
 import { useEffect, useState } from "react";
 import { api, errText, onEvent } from "../api";
 import { BindSources } from "../components/BindSources";
@@ -14,7 +15,7 @@ export function BingTrafficView({ site, status, paused, onChanged, days }: {
   site: Site; status?: SyncStatus; paused?: boolean; onChanged: () => void; days: number;
 }) {
   const [summary, setSummary] = useState<BingTrafficSummary | null>(null);
-  const [metric, setMetric] = useState<"clicks" | "impressions">("clicks");
+  const [metric, setMetric] = useQueryState<"clicks" | "impressions">("BingTraffic.metric", "clicks");
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
   const running = status?.state === "running";

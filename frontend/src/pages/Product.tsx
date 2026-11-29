@@ -1,11 +1,12 @@
+import { useQueryState } from "../query-state";
 import { useEffect, useState } from "react";
-import { api, errText } from "../api";
+import { api, errText, onEvent } from "../api";
 import { BindSources } from "../components/BindSources";
 import { ClicksChart } from "../components/ClicksChart";
 import { Spark, TileKpi } from "../components/KpiRow";
 import { cappedCount, change, codeLocation, fmtCompact, fmtDateTime, fmtInt, fmtMs, fmtPct, otherPeriod, repoLocation } from "../format";
 import type {
-  DayPoint, DayValue, ProductAI, ProductErrorDetail, ProductErrorStat, ProductErrors, ProductEvents, ProductRequests, ProductSummary, Site, SyncStatus,
+  DayPoint, DayValue, ProductAI, ProductErrorDetail, ProductErrorStat, ProductErrors, ProductEvents, ProductRequests, ProductSummary, Site, SyncStatus, SyncProgress,
 } from "../types";
 
 // Everything upstream (product names, routes, messages, stacks, event
@@ -25,19 +26,37 @@ const staleClass = (d: Windowed | null, days: number) => (otherPeriod(d?.window.
 
 /** 产品: the site's product data (MXDP) — users and events, errors, requests, AI calls. */
 export function ProductPage({ site, status, paused, onChanged }: { site: Site; status?: SyncStatus; paused?: boolean; onChanged: () => void }) {
-  const [days, setDays] = useState(28);
+  const [days, setDays] = useQueryState("product.days", 28, true);
   const [sum, setSum] = useState<ProductSummary | null>(null);
   const [err, setErr] = useState("");
   const running = status?.state === "running";
 
+  const [loading, setLoading] = useState(true);
+  const [rev, setRev] = useState(0);
+  useEffect(() => {
+    if (!running) return;
+    let lastRefresh = Date.now();
+    const refresh = () => {
+      if (Date.now() - lastRefresh < 5000) return;
+      lastRefresh = Date.now();
+      setRev((v) => v + 1);
+    };
+    // MXDP does not emit per-request progress. Poll while running as well,
+    // sharing the throttle with progress from other bound sources.
+    const timer = setInterval(refresh, 5000);
+    const off = onEvent<SyncProgress>("sync:progress", (p) => { if (p.siteId === site.id) refresh(); });
+    return () => { clearInterval(timer); off(); };
+  }, [site.id, running]);
   useEffect(() => {
     if (!site.mxdpBase) return;
     let live = true;
+    setLoading(true);
     api.productSummary(site.id, days)
       .then((s) => { if (live) { setSum(s); setErr(""); } })
-      .catch((e) => { if (live) { setErr(errText(e)); setSum(keepSamePeriod<ProductSummary>(days)); } });
+      .catch((e) => { if (live) { setErr(errText(e)); setSum(keepSamePeriod<ProductSummary>(days)); } })
+      .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [site.id, site.mxdpBase, days, status?.at]);
+  }, [site.id, site.mxdpBase, days, status?.at, rev]);
 
   if (!site.mxdpBase) {
     return (
@@ -69,7 +88,9 @@ export function ProductPage({ site, status, paused, onChanged }: { site: Site; s
           {paused ? "同步已暂停" : running ? "同步中…" : "立即同步"}
         </button>
       </div>
-      <div className="content">
+      <div className="content" aria-busy={loading}>
+        {loading && !sum && <p className="src-note kw-msg" role="status">正在读取产品数据…</p>}
+        {running && <p className="src-note kw-msg" role="status">正在同步产品数据，已读取的内容会先展示。</p>}
         {err && <p className="error kw-msg">{err}</p>}
         {sum && !hasData && (
           <div className="empty">{running ? "正在同步产品数据…" : "还没有产品数据。点「立即同步」，或检查 设置 → 同步 里的「产品数据」一行。"}</div>
@@ -78,9 +99,9 @@ export function ProductPage({ site, status, paused, onChanged }: { site: Site; s
           <>
             {sum.tiles.length > 0 && <div className={"kpis" + stale}>{sum.tiles.map((t) => <TileKpi key={t.label} t={t} />)}</div>}
             {(resources.includes("people") || resources.includes("events")) && <UsersSection sum={sum} siteId={site.id} stale={stale} />}
-            {resources.includes("errors") && <ErrorsSection siteId={site.id} days={days} rev={status?.at} />}
-            {resources.includes("requests") && <RequestsSection siteId={site.id} days={days} rev={status?.at} />}
-            {resources.includes("ai") && <AISection siteId={site.id} days={days} rev={status?.at} />}
+            {resources.includes("errors") && <ErrorsSection siteId={site.id} days={days} rev={rev + (status?.at ?? 0)} />}
+            {resources.includes("requests") && <RequestsSection siteId={site.id} days={days} rev={rev + (status?.at ?? 0)} />}
+            {resources.includes("ai") && <AISection siteId={site.id} days={days} rev={rev + (status?.at ?? 0)} />}
             {!resources.includes("people") && (
               <p className="src-note kw-msg">这个 token 没有「用户和事件」权限，所以没有新增用户、活跃用户和事件。</p>
             )}
@@ -93,8 +114,8 @@ export function ProductPage({ site, status, paused, onChanged }: { site: Site; s
 }
 
 function UsersSection({ sum, siteId, stale }: { sum: ProductSummary; siteId: number; stale: string }) {
-  const [metric, setMetric] = useState<"active" | "new">(sum.activeDaily.some((d) => d.value > 0) ? "active" : "new");
-  const [type, setType] = useState("");
+  const [metric, setMetric] = useQueryState<"active" | "new">("users.metric", sum.activeDaily.some((d) => d.value > 0) ? "active" : "new");
+  const [type, setType] = useQueryState("events.type", "");
   const [events, setEvents] = useState<ProductEvents | null>(null);
   const [err, setErr] = useState("");
   const w = sum.window;
@@ -102,7 +123,7 @@ function UsersSection({ sum, siteId, stale }: { sum: ProductSummary; siteId: num
     let live = true;
     api.productEvents(siteId, type, 30).then((e) => { if (live) { setEvents(e); setErr(""); } }).catch((e) => live && setErr(errText(e)));
     return () => { live = false; };
-  }, [siteId, type, w.to]);
+  }, [siteId, type, sum]);
 
   const cur = metric === "active" ? sum.activeDaily : sum.newDaily;
   const prev = metric === "active" ? sum.prevActiveDaily : sum.prevNewDaily;
@@ -169,9 +190,9 @@ function UsersSection({ sum, siteId, stale }: { sum: ProductSummary; siteId: num
 }
 
 function ErrorsSection({ siteId, days, rev }: { siteId: number; days: number; rev?: number }) {
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useQueryState("errors.allReleases", false);
   const [data, setData] = useState<ProductErrors | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useQueryState<string | null>("errors.open", null);
   const [err, setErr] = useState("");
   useEffect(() => {
     let live = true;
@@ -275,7 +296,7 @@ function ErrorDetailView({ siteId, id }: { siteId: number; id: string }) {
 }
 
 function RequestsSection({ siteId, days, rev }: { siteId: number; days: number; rev?: number }) {
-  const [order, setOrder] = useState<"5xx" | "p95">("5xx");
+  const [order, setOrder] = useQueryState<"5xx" | "p95">("requests.order", "5xx");
   const [data, setData] = useState<ProductRequests | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => {

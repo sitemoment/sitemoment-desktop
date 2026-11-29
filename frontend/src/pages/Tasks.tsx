@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errText, onEvent } from "../api";
 import { fmtDate, fmtDateTime, outcomeText, taskStatusLabel } from "../format";
 import type { Site, TaskStatus, TaskView } from "../types";
@@ -6,9 +6,9 @@ import type { Site, TaskStatus, TaskView } from "../types";
 const sections: [string, TaskStatus[]][] = [["待确认（Agent 建议）", ["proposed"]], ["进行中", ["open"]], ["已结束", ["passed", "failed"]]];
 const stateClass = { pass: "st-good", unmet: "st-warn", pending: "" } as const;
 
-function TaskCard({ t, busy, act }: { t: TaskView; busy: boolean; act: (fn: () => Promise<unknown>) => void }) {
+function TaskCard({ t, busy, act, highlighted }: { highlighted?: boolean; t: TaskView; busy: boolean; act: (fn: () => Promise<unknown>) => void }) {
   return (
-    <li className="task">
+    <li id={`task-${t.id}`} tabIndex={-1} className={"task" + (highlighted ? " notice-target" : "")}>
       <div className="task-head">
         <span className={"task-state ts-" + t.status}>{taskStatusLabel[t.status]}</span>
         <b className="grow">{t.title}</b>
@@ -51,13 +51,22 @@ function TaskCard({ t, busy, act }: { t: TaskView; busy: boolean; act: (fn: () =
 }
 
 /** 任务: tasks with acceptance conditions, checked after every sync and health check. */
-export function TasksPage({ site }: { site: Site }) {
+export function TasksPage({ site, openId }: { site: Site; openId?: number | null }) {
   const [list, setList] = useState<TaskView[]>([]);
   const [auto, setAuto] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const highlighted = useRef<number | null>(null);
+  useEffect(() => {
+    if (!openId || !loaded || !list.some((t) => t.id === openId) || highlighted.current === openId) return;
+    const el = document.getElementById(`task-${openId}`);
+    el?.scrollIntoView({ block: "center" });
+    el?.focus({ preventScroll: true });
+    highlighted.current = openId;
+  }, [openId, list, loaded]);
   const load = useCallback(() => {
-    api.tasks(site.id).then((l) => setList(l ?? []), (e) => setErr(errText(e)));
+    api.tasks(site.id).then((l) => { setList(l ?? []); setLoaded(true); }, (e) => setErr(errText(e)));
   }, [site.id]);
   useEffect(() => {
     load();
@@ -80,6 +89,8 @@ export function TasksPage({ site }: { site: Site }) {
       </div>
       <div className="content">
         {err && <p className="error kw-msg">{err}</p>}
+        {openId && loaded && !list.some((t) => t.id === openId) && <p className="error kw-msg" role="alert">通知中的任务已删除或不属于当前站点。</p>}
+        {list.filter((t) => t.id === openId && t.status === "dismissed").map((t) => <section className="panel" key={t.id}><h2>通知中的任务（已忽略或放弃）</h2><ul className="task-list"><TaskCard t={t} busy={busy} act={act} highlighted /></ul></section>)}
         {list.filter((t) => t.status !== "dismissed").length === 0 && (
           <div className="empty">还没有任务。在右侧问 Agent，比如「这个词怎么进前 10？」，它会把建议变成带验收条件的任务。</div>
         )}
@@ -89,7 +100,7 @@ export function TasksPage({ site }: { site: Site }) {
           return (
             <section className="panel" key={title}>
               <h2>{title} <span className="mono">{items.length}</span></h2>
-              <ul className="task-list">{items.map((t) => <TaskCard key={t.id} t={t} busy={busy} act={act} />)}</ul>
+              <ul className="task-list">{items.map((t) => <TaskCard key={t.id} highlighted={t.id === openId} t={t} busy={busy} act={act} />)}</ul>
             </section>
           );
         })}

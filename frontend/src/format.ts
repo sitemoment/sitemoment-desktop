@@ -53,7 +53,7 @@ export function syncStatusLabel(status: SyncStatus | undefined, paused: boolean,
     case "stopped":
       return "已停止同步";
     case "done":
-      return `● 已同步 ${fmtTime(status.at)}`;
+      return status.remaining ? `本轮完成，历史回填中${status.nextBackfillAt ? ` · 下次 ${fmtTime(status.nextBackfillAt)}` : ""}` : `● 全部完成 ${fmtTime(status.at)}`;
     default:
       return "未同步";
   }
@@ -170,6 +170,13 @@ export function guessBingSite(sites: BingSite[], host: string): string {
 export function nextHumanRun(cur: RunView | null, run: RunView): RunView | null {
   if (run.status === "need_human") return run;
   return cur && cur.id === run.id ? null : cur;
+}
+
+/** Keep every waiting run; completing one run must not hide another. */
+export function humanQueue(queue: RunView[], run: RunView): RunView[] {
+  if (run.status !== "need_human") return queue.filter((r) => r.id !== run.id);
+  const index = queue.findIndex((r) => r.id === run.id);
+  return index < 0 ? [...queue, run] : queue.map((r) => r.id === run.id ? run : r);
 }
 
 /** Local date and time, e.g. "11-10 08:00". */

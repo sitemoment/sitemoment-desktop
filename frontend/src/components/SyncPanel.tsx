@@ -36,7 +36,7 @@ export function SyncPanel() {
   };
 
   return (
-    <section className="panel">
+    <section className="panel" id="sync-progress" tabIndex={-1}>
       <h2>同步</h2>
       <div className="row">
         <label className="check">

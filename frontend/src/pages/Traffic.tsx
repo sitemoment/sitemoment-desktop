@@ -1,3 +1,4 @@
+import { useQueryState } from "../query-state";
 import { useEffect, useState } from "react";
 import { api, errText, onEvent } from "../api";
 import { BindSources } from "../components/BindSources";
@@ -16,7 +17,7 @@ type TrafficProps = {
 };
 
 export function TrafficPage({ site, status, paused, onChanged }: TrafficProps) {
-  const [days, setDays] = useState(28);
+  const [days, setDays] = useQueryState("traffic.days", 28, true);
   const [syncError, setSyncError] = useState("");
   const running = status?.state === "running";
   if (!site.gaProperty) {

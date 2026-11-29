@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   change, coverageText, fmtBytes, fmtCompact, fmtCredits, fmtDate, fmtDateTime, fmtPct, guessBingSite, guessGAProperty, guessProperty, healthState,
-  kdClass, metricNote, niceScale, nextBackfillText, nextHumanRun, noticeTarget, outcomeText, posChange, sliceLabel, sliceStateText, syncStatusLabel,
+  kdClass, metricNote, niceScale, nextBackfillText, nextHumanRun, humanQueue, noticeTarget, outcomeText, posChange, sliceLabel, sliceStateText, syncStatusLabel,
   codeLocation, fmtMs, repoLocation, scopesText, tileDelta, tileSource, tileValue, otherPeriod, cappedCount,
 } from "./format";
 import type { RunView, SliceProgress, SourceProgress, SyncStatus, Tile } from "./types";
@@ -142,7 +142,8 @@ describe("health, tasks and notices", () => {
     expect(syncStatusLabel(running, false, { siteId: 1, slice: "query", day: "2026-11-09", done: 3, total: 7 })).toBe("同步中 查询词 3/7");
     expect(syncStatusLabel(failed, false, null)).toBe("同步失败：Google 接口限流，稍后自动重试");
     expect(syncStatusLabel(stopped, false, null)).toBe("已停止同步");
-    expect(syncStatusLabel(done, false, null)).toBe("● 已同步 08:00");
+    expect(syncStatusLabel(done, false, null)).toBe("● 全部完成 08:00");
+    expect(syncStatusLabel({ ...done, remaining: 20, nextBackfillAt: at }, false, null)).toBe("本轮完成，历史回填中 · 下次 08:00");
     // Paused overrides every other state, including a run still "running".
     expect(syncStatusLabel(running, true, null)).toBe("已暂停");
   });
@@ -227,4 +228,14 @@ describe("product data formatting", () => {
     expect(scopesText(["people", "ops"])).toBe("用户和事件 · 错误、接口、AI");
     expect(scopesText([])).toBe("—");
   });
+});
+
+it("keeps all human checks when the latest one completes", () => {
+  const a: RunView = { id: 1, collector: "a", input: "", status: "need_human", error: "", createdAt: 1, finishedAt: 0 };
+  const b: RunView = { ...a, id: 2, collector: "b" };
+  const queue = humanQueue(humanQueue([], a), b);
+  expect(queue.map((r) => r.id)).toEqual([1, 2]);
+  expect(humanQueue(queue, { ...b, status: "ok" })).toEqual([a]);
+  expect(humanQueue(queue, { ...a, humanDeadline: 123 })).toHaveLength(2);
+  expect(humanQueue(queue, { ...a, status: "cancelled" })).toEqual([b]);
 });

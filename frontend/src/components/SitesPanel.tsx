@@ -21,6 +21,7 @@ export function SitesPanel(props: {
   navigation: ReactNode;
   scores?: Record<number, SiteHealth>;
   loggingIn?: boolean;
+  accountState?: "checking" | "ready" | "error"; onRetryAccount?: () => void;
   onSelect: (id: number) => void; onAdd: () => void; onLogin: () => void;
 }) {
   const { sites, selected, statuses, account } = props;
@@ -50,7 +51,9 @@ export function SitesPanel(props: {
             <span className="acct-avatar">{(account.name || account.email)[0]?.toUpperCase()}</span>
             <span className="acct-text"><b>{account.name || account.email}</b><small>{account.plan || "free"}</small></span>
           </>
-        ) : (
+        ) : props.accountState === "checking" ? <span role="status">检查登录中…</span>
+          : props.accountState === "error" ? <div role="status">账号暂时读取失败 <button className="btn" onClick={props.onRetryAccount}>重试</button></div>
+          : (
           <button className="btn" onClick={props.onLogin}>
             {props.loggingIn ? "等待浏览器…（取消）" : "登录 SiteMoment"}
           </button>

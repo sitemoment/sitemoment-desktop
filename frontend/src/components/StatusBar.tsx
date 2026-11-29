@@ -2,15 +2,16 @@ import type { ReactNode } from "react";
 import { fmtBytes, fmtCredits, syncStatusLabel } from "../format";
 import type { Account, CollectorStats, Info, SyncProgress, SyncStatus } from "../types";
 
-export function StatusBar({ status, progress, info, siteId, account, collect, paused, onStop, children }: {
+export function StatusBar({ status, progress, info, siteId, account, collect, paused, onStop, onOpenProgress, children }: {
   status?: SyncStatus; progress: SyncProgress | null; info: Info | null; siteId?: number; account?: Account | null;
-  collect?: CollectorStats | null; paused?: boolean; onStop?: () => void; children?: ReactNode;
+  collect?: CollectorStats | null; paused?: boolean; onStop?: () => void; children?: ReactNode; onOpenProgress?: () => void;
 }) {
   const ownProgress = progress && progress.siteId === siteId ? progress : null;
   const left = syncStatusLabel(status, Boolean(paused), ownProgress);
   return (
     <div className="statusbar">
       <span>{left}</span>
+      {!!status?.remaining && <button className="btn" onClick={onOpenProgress}>查看进度</button>}
       {!paused && status?.state === "running" && onStop && <button className="btn" onClick={onStop}>停止同步</button>}
       {collect && (collect.running > 0 || collect.queued > 0) && (
         <span>{collect.running > 0 && <i className="spin" />} 采集器运行 {collect.running}，排队 {collect.queued}</span>

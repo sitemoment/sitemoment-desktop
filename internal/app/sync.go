@@ -67,11 +67,13 @@ var sourceLabels = map[string]string{"gsc": "Search Console", "ga": "GA4", "bing
 
 // SyncStatus is the latest sync state of a site, sent as event "sync:status".
 type SyncStatus struct {
-	SiteID   int64  `json:"siteId"`
-	State    string `json:"state"` // running | done | failed | stopped
-	Error    string `json:"error,omitempty"`
-	Requests int    `json:"requests"`
-	At       int64  `json:"at"`
+	Remaining      int    `json:"remaining"`
+	NextBackfillAt int64  `json:"nextBackfillAt,omitempty"`
+	SiteID         int64  `json:"siteId"`
+	State          string `json:"state"` // running | done | failed | stopped
+	Error          string `json:"error,omitempty"`
+	Requests       int    `json:"requests"`
+	At             int64  `json:"at"`
 }
 
 // defaultConcurrency caps how many sites sync at once: backfills are slow
@@ -427,7 +429,10 @@ func (s *SyncService) run(ctx context.Context, cancel context.CancelFunc, token,
 	}
 	<-sem
 
-	st := SyncStatus{SiteID: siteID, State: "done", Requests: total, At: time.Now().Unix()}
+	st := SyncStatus{SiteID: siteID, State: "done", Requests: total, Remaining: remaining, At: time.Now().Unix()}
+	if remaining > 0 {
+		st.NextBackfillAt = s.NextBackfillAt()
+	}
 	switch {
 	case ctx.Err() != nil:
 		st.State = "stopped"
