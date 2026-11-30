@@ -27,9 +27,17 @@ func GenerateKey() (pub, seed string, err error) {
 	return base64.StdEncoding.EncodeToString(pk), base64.StdEncoding.EncodeToString(sk.Seed()), nil
 }
 
-// ParsePublicKey decodes a base64 Ed25519 public key.
+// decodeKey decodes standard base64 with or without its "=" padding:
+// pasting KEY=value lines into GitHub's variable/secret forms or dotenv
+// tooling can drop the trailing "=", and a key that is otherwise intact
+// must not silently turn updates off or block a release.
+func decodeKey(s string) ([]byte, error) {
+	return base64.RawStdEncoding.DecodeString(strings.TrimRight(strings.TrimSpace(s), "="))
+}
+
+// ParsePublicKey decodes a base64 Ed25519 public key (padding optional).
 func ParsePublicKey(b64 string) (ed25519.PublicKey, error) {
-	b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
+	b, err := decodeKey(b64)
 	if err != nil || len(b) != ed25519.PublicKeySize {
 		return nil, errors.New("updates: the public key is not a base64 Ed25519 key")
 	}
@@ -50,7 +58,7 @@ func ReleaseMessage(tag, name string, digest []byte) []byte {
 // base64 seed. It returns the base64 signature (the <asset>.sig file's
 // contents).
 func SignRelease(seed, tag, name string, digest []byte) (string, error) {
-	b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(seed))
+	b, err := decodeKey(seed)
 	if err != nil || len(b) != ed25519.SeedSize {
 		return "", errors.New("updates: the signing key is not a base64 Ed25519 seed")
 	}
