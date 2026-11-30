@@ -199,8 +199,16 @@ export default function App() {
   );
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || settings || adding || document.querySelector("dialog[open]")) return;
+      if (e.defaultPrevented || e.isComposing || adding || document.querySelector("dialog[open]")) return;
       const command = e.metaKey || e.ctrlKey;
+      if (settings) {
+        // Global settings covers the tabs like a sheet: Esc / ⌘W leave it wherever focus is.
+        if (e.key === "Escape" || (command && e.key.toLowerCase() === "w")) {
+          e.preventDefault();
+          setSettings(null);
+        }
+        return;
+      }
       if (command && e.key.toLowerCase() === "t") {
         e.preventDefault();
         setPicker("open");
@@ -368,22 +376,20 @@ export default function App() {
           activeTab={activeTab}
           sites={sites}
           onSelect={(id) => {
-            if (!settings) {
-              setCollectorsOpen(false);
-              dispatchTabs({ type: "select", id });
-            }
+            setSettings(null);
+            setCollectorsOpen(false);
+            dispatchTabs({ type: "select", id });
           }}
-          onClose={(id) => {
-            if (!settings) dispatchTabs({ type: "close", id });
-          }}
+          onClose={(id) => dispatchTabs({ type: "close", id })}
           onMove={(id, to) => dispatchTabs({ type: "move", id, to })}
           onAdd={() => {
-            if (!settings) setPicker("open");
+            setSettings(null);
+            setPicker("open");
           }}
         />
         <div className="title-actions">
           <Notices onOpen={openNotice} />
-          <button className={"btn" + (settings ? " on" : "")} onClick={() => setSettings("账号")}>
+          <button className={"btn" + (settings ? " on" : "")} onClick={() => setSettings((open) => (open ? null : "账号"))}>
             ⚙ 设置
           </button>
           <button
