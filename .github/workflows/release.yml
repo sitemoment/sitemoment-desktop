@@ -270,6 +270,7 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       PRERELEASE: ${{ needs.version.outputs.prerelease }}
       UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+      UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
       SIGNED_MAC: ${{ secrets.MAC_CERT_P12_BASE64 != '' }}
       SIGNED_WIN: ${{ secrets.WINDOWS_CERT_PFX_BASE64 != '' }}
     steps:
@@ -302,6 +303,11 @@ jobs:
           fi
           go run ../cmd/updsign -sign -tag "$TAG" -name SiteMoment-macos-universal.zip SiteMoment-macos-universal.zip
           go run ../cmd/updsign -sign -tag "$TAG" -name SiteMoment-windows-amd64.zip SiteMoment-windows-amd64.zip
+          # The clients only trust UPDATE_PUBLIC_KEY (compiled in): refuse to
+          # publish if the signing secret is not its pair, or every client
+          # would reject this release's update.
+          go run ../cmd/updsign -verify -pub "$UPDATE_PUBLIC_KEY" -tag "$TAG" -name SiteMoment-macos-universal.zip SiteMoment-macos-universal.zip
+          go run ../cmd/updsign -verify -pub "$UPDATE_PUBLIC_KEY" -tag "$TAG" -name SiteMoment-windows-amd64.zip SiteMoment-windows-amd64.zip
           sha256sum SiteMoment-* > SHA256SUMS
           cat SHA256SUMS
       - name: Release notes
