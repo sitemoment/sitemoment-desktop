@@ -550,12 +550,16 @@ func (a *Agent) fail(ctx context.Context, t *turn, err error) {
 	}
 	var le *llm.Error
 	msg := truncateRunes(err.Error(), 300)
+	reason := "error"
 	switch {
 	case errors.As(err, &le) && le.Code == llm.CodeCreditsExhausted:
+		reason = "credits_exhausted"
 		msg = "本月 SiteMoment 额度已用完。可以在「设置 → AI 模型」里改用自己的模型 key，或等下个月额度重置。"
 	case errors.Is(err, context.DeadlineExceeded) || errors.Is(context.Cause(ctx), context.DeadlineExceeded):
+		reason = "timeout"
 		msg = "这一轮超时了，请重试或缩小问题范围"
 	}
+	_, _ = a.Store.AddAgentMessage(context.WithoutCancel(ctx), store.AgentMessage{SessionID: t.sess.ID, Turn: t.n, Role: "assistant", Content: msg, TerminationReason: reason, CreatedAt: a.now().Unix()})
 	a.emit(t, "error", map[string]any{"message": msg})
 	a.release(ctx, t, store.AgentIdle, "")
 }
@@ -564,7 +568,7 @@ func (a *Agent) fail(ctx context.Context, t *turn, err error) {
 // closes the turn, so the next one starts after a complete exchange.
 func (a *Agent) stop(ctx context.Context, t *turn) {
 	ctx = context.WithoutCancel(ctx)
-	_, _ = a.Store.AddAgentMessage(ctx, store.AgentMessage{SessionID: t.sess.ID, Turn: t.n, Role: "assistant", Content: stopNote, CreatedAt: a.now().Unix()})
+	_, _ = a.Store.AddAgentMessage(ctx, store.AgentMessage{SessionID: t.sess.ID, Turn: t.n, Role: "assistant", Content: stopNote, TerminationReason: "stopped", CreatedAt: a.now().Unix()})
 	a.emit(t, "stopped", map[string]any{"content": stopNote})
 	a.release(ctx, t, store.AgentIdle, "")
 }
@@ -624,6 +628,13 @@ func (a *Agent) siteContext(ctx context.Context, siteID int64) siteContext {
 	if kws, err := a.Store.Keywords(ctx, siteID, "", "", ""); err == nil {
 		sc.Keywords = len(kws)
 	}
+	if site.MXDPBase != "" {
+		sc.MXDP = true
+		if p, err := a.Store.MXDPProduct(ctx, siteID); err == nil {
+			sc.Product = productContext{Name: p.Name, Release: p.CurrentRelease, Repository: p.Repository, SourceRoot: p.SourceRoot}
+		}
+		sc.ProductDay, _ = a.Store.MXDPLatestDay(ctx, siteID)
+	}
 	return sc
 }
 
@@ -636,7 +647,20 @@ func (a *Agent) transcript(ctx context.Context, t *turn) ([]llm.Message, error) 
 		return nil, err
 	}
 	in := promptInput{Now: a.now(), Site: a.siteContext(ctx, t.sess.SiteID), Mode: t.sess.SpendMode, Paid: t.paid,
-		SignedIn: a.Deps != nil && a.Deps.Cloud != nil && a.Deps.Cloud.SignedIn()}
+		SignedIn:  a.Deps != nil && a.Deps.Cloud != nil && a.Deps.Cloud.SignedIn(),
+		Portfolio: a.Deps != nil && a.Deps.Portfolio != nil}
+	// A session whose site is gone reads like one without a site.
+	noSite := in.Site.Host == ""
+	if sites, err := a.Store.Sites(ctx); err == nil {
+		for _, s := range sites {
+			switch {
+			case noSite:
+				in.Sites = append(in.Sites, a.siteContext(ctx, s.ID))
+			case s.ID != t.sess.SiteID:
+				in.Others = append(in.Others, s.Host)
+			}
+		}
+	}
 	msgs := []llm.Message{{Role: "system", Content: systemPrompt(in)}}
 	answered := map[string]bool{}
 	for _, r := range rows {

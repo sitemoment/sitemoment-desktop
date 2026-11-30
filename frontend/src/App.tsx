@@ -1,69 +1,249 @@
 import { CancelError } from "@wailsio/runtime";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errText, isNetworkError, onEvent } from "./api";
-import { AgentPanel } from "./agent/AgentPanel";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { api, errText, onEvent } from "./api";
+import { TabWorkspace } from "./TabWorkspace";
+import { TabBar } from "./components/TabBar";
+import { SitePicker } from "./components/SitePicker";
+import { SiteHeader } from "./components/SiteHeader";
+import {
+  initialTabs,
+  orderSites,
+  restoreSiteOrder,
+  restoreTabs,
+  sitePages,
+  tabsReducer,
+  type Page,
+  type Tab,
+  type TabTarget,
+} from "./tabs";
 import { AddSite } from "./components/AddSite";
 import { Notices } from "./components/Notices";
-import { SitesPanel } from "./components/SitesPanel";
 import { StatusBar } from "./components/StatusBar";
 import { UpdateBar } from "./components/UpdateBar";
 import { Toasts } from "./components/Toasts";
 import { CollectorsPage } from "./pages/Collectors";
-import { HealthPage } from "./pages/Health";
-import { KeywordsPage } from "./pages/Keywords";
-import { OverviewPage } from "./pages/Overview";
-import { ReportsPage } from "./pages/Reports";
-import { SettingsPage } from "./pages/Settings";
-import { TasksPage } from "./pages/Tasks";
-import { nextHumanRun, noticeTarget } from "./format";
-import type { Account, CollectorStats, HealthStatus, Info, Notice, RunView, Site, SiteHealth, SyncProgress, SyncStatus } from "./types";
-
-type Page = "overview" | "keywords" | "health" | "tasks" | "reports" | "collectors" | "settings";
-
-/** Rail and tab entries for the per-site pages, in order. */
-const sitePages: [Page, string, string][] = [["overview", "◧", "概览"], ["keywords", "⌕", "关键词"], ["health", "✚", "体检"], ["tasks", "☑", "任务"], ["reports", "▤", "报告"]];
+import { GlobalSettings, type SettingsCategory } from "./pages/GlobalSettings";
+import { fmtCredits, humanQueue, noticeTarget } from "./format";
+import type {
+  Account,
+  AgentEvent,
+  CollectorStats,
+  HealthStatus,
+  Info,
+  Notice,
+  RunView,
+  Site,
+  SiteHealth,
+  SyncProgress,
+  SyncStatus,
+} from "./types";
 
 export default function App() {
   const [account, setAccount] = useState<Account | null>(null);
   const [sites, setSites] = useState<Site[]>([]);
-  const [siteId, setSiteId] = useState<number | null>(null);
-  const [page, setPage] = useState<Page>("overview");
+  const [navigation, dispatchTabs] = useReducer(tabsReducer, undefined, initialTabs);
+  const { tabs, activeTab } = navigation;
+  const latestNavigation = useRef(navigation);
+  latestNavigation.current = navigation;
+  const sitesRequest = useRef(0);
+  const tab = tabs.find((t) => t.id === activeTab)!;
+  const [uiState, setUIState] = useState<"loading" | "ready" | "error">("loading");
+  const restored = useRef(false);
+  const siteOrder = useRef<number[]>([]);
+  const [picker, setPicker] = useState<"open" | "replace" | null>(null);
+  const [settings, setSettings] = useState<SettingsCategory | null>(null);
+  const [collectorsOpen, setCollectorsOpen] = useState(false);
+  const [bindingJump, setBindingJump] = useState<{ siteId: number; source: "gsc" | "bing"; revision: number }>();
+  const [notices, setNotices] = useState<Record<string, { page: Page; id: number; revision: number }>>({});
+  const updateTab = useCallback((id: string, patch: Partial<Tab>) => dispatchTabs({ type: "update", id, patch }), []);
+  const openTarget = (target: TabTarget, page?: Page, days?: number) => {
+    setCollectorsOpen(false);
+    dispatchTabs({ type: "open", target, page, days });
+  };
+  const openProgress = () => setSettings("同步");
   const [statuses, setStatuses] = useState<Record<number, SyncStatus>>({});
   const [progress, setProgress] = useState<Record<number, SyncProgress>>({});
   const [syncPaused, setSyncPaused] = useState(false);
   const [info, setInfo] = useState<Info | null>(null);
   const [collect, setCollect] = useState<CollectorStats | null>(null);
-  const [human, setHuman] = useState<RunView | null>(null);
+  const [humans, setHumans] = useState<RunView[]>([]);
+  const [humanError, setHumanError] = useState("");
+  const [now, setNow] = useState(Date.now());
+  const human = humans[0];
+  const humanRevision = useRef(0);
+  const humanRequest = useRef(0);
+  const humanChanges = useRef(new Map<number, { revision: number; run: RunView }>());
+  const reloadHumans = useCallback(async () => {
+    const seq = ++humanRequest.current;
+    const revision = humanRevision.current;
+    let queue = (await api.needsHuman()) ?? [];
+    for (const change of humanChanges.current.values()) {
+      if (change.revision > revision) queue = humanQueue(queue, change.run);
+    }
+    if (seq === humanRequest.current) setHumans(queue);
+  }, []);
+  const [accountState, setAccountState] = useState<"checking" | "ready" | "error">("checking");
+  const accountRequest = useRef(0);
+  const accountPending = useRef(false);
+  const accountFailed = useRef(false);
+  const acceptAccount = useCallback((a: Account) => {
+    ++accountRequest.current;
+    accountPending.current = false;
+    accountFailed.current = false;
+    setAccount(a);
+    setAccountState("ready");
+  }, []);
+  const refreshAccount = useCallback(() => {
+    if (accountPending.current) return;
+    accountPending.current = true;
+    const seq = ++accountRequest.current;
+    setAccountState("checking");
+    api
+      .account()
+      .then(
+        (a) => {
+          if (seq === accountRequest.current) acceptAccount(a);
+        },
+        () => {
+          if (seq === accountRequest.current) {
+            accountFailed.current = true;
+            setAccountState("error");
+          }
+        },
+      )
+      .finally(() => {
+        if (seq === accountRequest.current) accountPending.current = false;
+      });
+  }, [acceptAccount]);
+  useEffect(() => {
+    const retry = () => {
+      if (accountFailed.current) refreshAccount();
+    };
+    window.addEventListener("online", retry);
+    const timer = setInterval(retry, 30000);
+    return () => {
+      window.removeEventListener("online", retry);
+      clearInterval(timer);
+    };
+  }, [refreshAccount]);
+  useEffect(() => {
+    if (!humans.length) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [humans.length]);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
   const [modelRev, setModelRev] = useState(0);
   const [scores, setScores] = useState<Record<number, SiteHealth>>({});
-  const [openReport, setOpenReport] = useState<number | null>(null);
   const [agentOpen, setAgentOpen] = useState(() => localStorage.getItem("agentOpen") !== "0");
   // Login can block up to 5 minutes if the user abandons the browser; keep the
   // cancellable promise around so the sidebar button can cancel it.
   const loginRef = useRef<ReturnType<typeof api.login> | null>(null);
 
-  const reloadSites = useCallback(async () => {
-    const list = await api.sites();
-    setSites(list);
-    setSiteId((id) => (id !== null && list.some((s) => s.id === id) ? id : list[0]?.id ?? null));
+  const reloadSites = useCallback(async (removedId?: number) => {
+    const request = ++sitesRequest.current;
+    if (removedId !== undefined) {
+      setSites((current) => current.filter((s) => s.id !== removedId));
+      const removed = latestNavigation.current.tabs.find((t) => t.siteId === removedId);
+      if (removed) dispatchTabs({ type: "close", id: removed.id });
+    }
+    try {
+      const list = await api.sites();
+      if (request !== sitesRequest.current) return;
+      setSites(orderSites(list, siteOrder.current));
+      if (restored.current) dispatchTabs({ type: "sites", sites: list });
+    } catch (e) {
+      setError(errText(e));
+      throw e;
+    }
   }, []);
+  const restore = useCallback(async () => {
+    setUIState("loading");
+    try {
+      const [list, saved] = await Promise.all([api.sites(), api.uiSettings()]);
+      siteOrder.current = restoreSiteOrder(saved["ui.siteOrder"]);
+      setSites(orderSites(list, siteOrder.current));
+      dispatchTabs({ type: "restore", state: restoreTabs(saved, list) });
+      restored.current = true;
+      setUIState("ready");
+    } catch (e) {
+      setError(errText(e));
+      setUIState("error");
+    }
+  }, []);
+  const pendingSave = useRef(Promise.resolve());
+  const save = useCallback((state: typeof navigation) => {
+    // Serialize writes so a slow older snapshot cannot overwrite a newer one.
+    pendingSave.current = pendingSave.current
+      .catch(() => {})
+      .then(() =>
+        api.saveUISettings({
+          "ui.tabs": JSON.stringify(state.tabs),
+          "ui.activeTab": JSON.stringify(state.activeTab),
+          "ui.siteOrder": JSON.stringify(siteOrder.current),
+        }),
+      )
+      .catch((e) => setError(`标签保存失败：${errText(e)}`));
+  }, []);
+  useEffect(() => {
+    if (uiState !== "ready") return;
+    const timer = setTimeout(() => save(navigation), 200);
+    return () => clearTimeout(timer);
+  }, [navigation, uiState, save]);
+  useEffect(
+    () => () => {
+      if (restored.current) save(latestNavigation.current);
+    },
+    [save],
+  );
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || settings || adding || document.querySelector("dialog[open]")) return;
+      const command = e.metaKey || e.ctrlKey;
+      if (command && e.key.toLowerCase() === "t") {
+        e.preventDefault();
+        setPicker("open");
+        return;
+      }
+      if (picker) return;
+      if (command && e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        dispatchTabs({ type: "close", id: activeTab });
+      } else if (command && /^[1-9]$/.test(e.key)) {
+        e.preventDefault();
+        const next = tabs[Number(e.key) - 1];
+        if (next) {
+          setCollectorsOpen(false);
+          dispatchTabs({ type: "select", id: next.id });
+        }
+      } else if (e.ctrlKey && e.key === "Tab") {
+        e.preventDefault();
+        const i = tabs.findIndex((t) => t.id === activeTab);
+        setCollectorsOpen(false);
+        dispatchTabs({ type: "select", id: tabs[(i + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length].id });
+      }
+    };
+    window.addEventListener("keydown", key);
+    const off = onEvent<string>("ui:shortcut", (command) => {
+      if (command === "open" || command === "close")
+        key(new KeyboardEvent("keydown", { key: command === "open" ? "t" : "w", metaKey: true }));
+    });
+    return () => {
+      window.removeEventListener("keydown", key);
+      off();
+    };
+  }, [tabs, activeTab, picker, settings, adding]);
 
   useEffect(() => {
-    // Local-first: the app works offline, so a network failure fetching the
-    // account (the backend being unreachable) shouldn't show the red error
-    // banner. Just keep whatever account state we had (unknown, on first
-    // run) and show nothing.
-    api.account().then(setAccount).catch((e) => {
-      const msg = e instanceof Error ? e.message : String(e);
-      if (!isNetworkError(msg)) setError(errText(e));
-    });
-    reloadSites().catch((e) => setError(errText(e)));
+    refreshAccount();
+    void restore();
     api.info().then(setInfo);
     api.syncStatuses().then((list) => setStatuses(Object.fromEntries(list.map((s) => [s.siteId, s]))));
-    api.syncPaused().then(setSyncPaused).catch(() => {});
+    api
+      .syncPaused()
+      .then(setSyncPaused)
+      .catch(() => {});
     const offSyncPaused = onEvent<boolean>("sync:paused", setSyncPaused);
     const offStatus = onEvent<SyncStatus>("sync:status", (s) => {
       setStatuses((m) => ({ ...m, [s.siteId]: s }));
@@ -79,12 +259,25 @@ export default function App() {
     const offProgress = onEvent<SyncProgress>("sync:progress", (p) => {
       setProgress((m) => ({ ...m, [p.siteId]: p }));
     });
-    api.collectorStats().then(setCollect).catch(() => {});
+    api
+      .collectorStats()
+      .then(setCollect)
+      .catch(() => {});
     const offCollect = onEvent<CollectorStats>("collect:stats", setCollect);
-    const offRun = onEvent<RunView>("collect:run", (r) => setHuman((cur) => nextHumanRun(cur, r)));
-    const loadScores = () => api.healthScores().then((l) => setScores(Object.fromEntries((l ?? []).map((h) => [h.siteId, h])))).catch(() => {});
+    const offRun = onEvent<RunView>("collect:run", (r) => {
+      humanChanges.current.set(r.id, { revision: ++humanRevision.current, run: r });
+      setHumans((cur) => humanQueue(cur, r));
+    });
+    reloadHumans().catch((e) => setHumanError(errText(e)));
+    const loadScores = () =>
+      api
+        .healthScores()
+        .then((l) => setScores(Object.fromEntries((l ?? []).map((h) => [h.siteId, h]))))
+        .catch(() => {});
     loadScores();
-    const offHealth = onEvent<HealthStatus>("health:status", (s) => { if (s.state !== "running") loadScores(); });
+    const offHealth = onEvent<HealthStatus>("health:status", (s) => {
+      if (s.state !== "running") loadScores();
+    });
     return () => {
       offSyncPaused();
       offStatus();
@@ -93,7 +286,7 @@ export default function App() {
       offRun();
       offHealth();
     };
-  }, [reloadSites]);
+  }, [restore, refreshAccount, reloadHumans]);
 
   const login = () => {
     if (loginRef.current) {
@@ -104,96 +297,365 @@ export default function App() {
     setLoggingIn(true);
     const p = api.login();
     loginRef.current = p;
-    Promise.resolve(p).then(
-      (a) => setAccount(a),
-      (e) => {
-        if (!(e instanceof CancelError)) setError(errText(e));
-      },
-    ).finally(() => {
-      loginRef.current = null;
-      setLoggingIn(false);
-    });
+    Promise.resolve(p)
+      .then(
+        (a) => acceptAccount(a),
+        (e) => {
+          if (!(e instanceof CancelError)) setError(errText(e));
+        },
+      )
+      .finally(() => {
+        loginRef.current = null;
+        setLoggingIn(false);
+      });
   };
 
-  const toggleAgent = () => setAgentOpen((o) => {
-    localStorage.setItem("agentOpen", o ? "0" : "1");
-    return !o;
-  });
-  const refreshAccount = useCallback(() => { api.account().then(setAccount).catch(() => {}); }, []);
+  const toggleAgent = () =>
+    setAgentOpen((o) => {
+      localStorage.setItem("agentOpen", o ? "0" : "1");
+      return !o;
+    });
+  // Model token charges are separate from tool credits. Listen here so a
+  // completed, stopped or failed turn refreshes the balance even with Agent closed.
+  useEffect(
+    () =>
+      onEvent<AgentEvent>("agent:event", (ev) => {
+        if (ev.type === "turn_finished") refreshAccount();
+      }),
+    [refreshAccount],
+  );
   // A notice opens the page it is about, on its site.
   const openNotice = (n: Notice) => {
     const target = noticeTarget(n.ref);
     if (!target) return;
-    if (n.siteId && sites.some((s) => s.id === n.siteId)) setSiteId(n.siteId);
-    setOpenReport(target === "reports" ? Number(n.ref.split(":")[1]) : null);
-    setPage(target);
+    if (!n.siteId || !sites.some((s) => s.id === n.siteId)) {
+      setError("通知对应的站点已删除。");
+      return;
+    }
+    const targetTab = tabs.find((t) => t.kind === "site" && t.siteId === n.siteId);
+    if (!targetTab && tabs.length >= 12) {
+      setError("最多打开 12 个标签，请先关闭一些标签。");
+      return;
+    }
+    // Assign an id before dispatch so notice routing also works for a new tab.
+    const state = tabsReducer(navigation, { type: "open", target: { kind: "site", siteId: n.siteId }, page: target });
+    dispatchTabs({ type: "restore", state });
+    setNotices((old) => ({
+      ...old,
+      [state.activeTab]: {
+        page: target,
+        id: Number(n.ref.split(":")[1]),
+        revision: (old[state.activeTab]?.revision ?? 0) + 1,
+      },
+    }));
+    setSettings(null);
+    setCollectorsOpen(false);
   };
-
-  const site = sites.find((s) => s.id === siteId) ?? null;
+  const site = tab.kind === "site" ? (sites.find((s) => s.id === tab.siteId) ?? null) : null;
+  // Kept-alive Portfolio also refreshes when sites are added, rebound or removed.
+  const portfolioRev = JSON.stringify({
+    sites: sites.map((s) => [s.id, s.host, s.gscProperty, s.gaProperty, s.bingSite, s.mxdpBase]),
+    sync: Object.values(statuses).map((s) => [s.siteId, s.state, s.at]),
+    health: Object.values(scores).map((h) => [h.siteId, h.checkedAt]),
+  });
   return (
     <div className="window">
       <UpdateBar />
       <Toasts />
       <div className="titlebar">
-        <span className="cmd">SiteMoment · {site?.host ?? "本地 SEO 运营"}</span>
-        <button className={"agent-toggle" + (agentOpen ? " on" : "")} title={agentOpen ? "收起 Agent" : "打开 Agent"} onClick={toggleAgent}>Agent ◨</button>
+        <TabBar
+          tabs={tabs}
+          activeTab={activeTab}
+          sites={sites}
+          onSelect={(id) => {
+            if (!settings) {
+              setCollectorsOpen(false);
+              dispatchTabs({ type: "select", id });
+            }
+          }}
+          onClose={(id) => {
+            if (!settings) dispatchTabs({ type: "close", id });
+          }}
+          onMove={(id, to) => dispatchTabs({ type: "move", id, to })}
+          onAdd={() => {
+            if (!settings) setPicker("open");
+          }}
+        />
+        <div className="title-actions">
+          <Notices onOpen={openNotice} />
+          <button className={"btn" + (settings ? " on" : "")} onClick={() => setSettings("账号")}>
+            ⚙ 设置
+          </button>
+          <button
+            className={"agent-toggle" + (agentOpen ? " on" : "")}
+            title={agentOpen ? "收起 Agent" : "打开 Agent"}
+            onClick={toggleAgent}
+          >
+            Agent ◨
+          </button>
+        </div>
       </div>
-      <div className="body">
-        <nav className="rail">
-          {sitePages.map(([p, icon, label]) => (
-            <button key={p} className={page === p ? "on" : ""} title={label} aria-label={label} onClick={() => setPage(p)}>{icon}</button>
-          ))}
-          <button className={page === "collectors" ? "on" : ""} title="采集器" aria-label="采集器" onClick={() => setPage("collectors")}>⧉</button>
-          <button className={"bottom" + (page === "settings" ? " on" : "")} title="设置" aria-label="设置" onClick={() => setPage("settings")}>⚙</button>
-        </nav>
-        <SitesPanel sites={sites} selected={siteId} statuses={statuses} account={account}
-          scores={scores}
-          loggingIn={loggingIn}
-          onSelect={(id) => { setSiteId(id); setOpenReport(null); setPage((p) => (p === "settings" || p === "collectors" ? "overview" : p)); }} onAdd={() => setAdding(true)} onLogin={login} />
-        <main>
-          <div className="tabs">
-            {sitePages.map(([p, , label]) => (
-              <span key={p} className={page === p ? "on" : ""}>{p === "overview" && site ? `概览 · ${site.host}` : label}</span>
-            ))}
-            <span className={page === "collectors" ? "on" : ""}>采集器</span>
-            <span className={page === "settings" ? "on" : ""}>设置</span>
-          </div>
-          {error && <div className="toolbar error">{error}</div>}
-          {human && (
-            <div className="toolbar notice">
-              <span className="grow">本机浏览器在查「{human.collector}」时遇到人工验证：请在弹出的窗口里完成，2 分钟内有效。</span>
-              <button className="btn" onClick={() => api.revealRun(human.id).catch(() => setHuman(null))}>显示窗口</button>
+      <div className="workspace-area">
+        <div className="body" hidden={settings !== null}>
+          <aside className="side">
+            <SiteHeader
+              site={site}
+              count={sites.length}
+              status={site ? statuses[site.id] : undefined}
+              health={site ? scores[site.id] : undefined}
+              paused={syncPaused}
+              onPick={() => setPicker("replace")}
+            />
+            <nav className="side-nav" aria-label="主导航">
+              {(tab.kind === "all" ? sitePages.slice(0, 1) : sitePages).map(([page, icon, label]) => (
+                <button
+                  key={page}
+                  aria-current={!collectorsOpen && tab.page === page ? "page" : undefined}
+                  onClick={() => {
+                    setCollectorsOpen(false);
+                    updateTab(tab.id, { page });
+                  }}
+                >
+                  <span aria-hidden="true">{icon}</span>
+                  {label}
+                  {page === "health" && site && scores[site.id] && (
+                    <small>
+                      {scores[site.id].p0 > 0 && <span className="st-bad">P0 {scores[site.id].p0}</span>}{" "}
+                      {scores[site.id].p1 > 0 && <span className="st-warn">P1 {scores[site.id].p1}</span>}
+                    </small>
+                  )}
+                  {page === "tasks" && <TaskBadge siteId={site?.id} />}
+                </button>
+              ))}
+            </nav>
+            <div className="side-global">
+              <button
+                className="collector-link"
+                aria-current={collectorsOpen ? "page" : undefined}
+                onClick={() => setCollectorsOpen((v) => !v)}
+              >
+                ⧉ 采集器 <small>{collect?.today.reduce((n, item) => n + item.count, 0) ?? 0} 次 / 今天</small>
+              </button>
+              <div className="acct">
+                {account?.signedIn ? (
+                  <button className="account-button" onClick={() => setSettings("账号")}>
+                    <span className="acct-avatar">
+                      {(account.name || account.email || "SiteMoment")[0]?.toUpperCase()}
+                    </span>
+                    <span className="acct-text">
+                      <b>{account.name || account.email}</b>
+                      <small>
+                        {account.plan || "free"} · 额度 {fmtCredits(account.creditsUsed ?? 0)} /{" "}
+                        {fmtCredits(account.creditsLimit ?? 0)}
+                      </small>
+                    </span>
+                  </button>
+                ) : accountState === "checking" ? (
+                  <span role="status">检查登录中…</span>
+                ) : accountState === "error" ? (
+                  <div role="status">
+                    账号暂时读取失败{" "}
+                    <button className="btn" onClick={refreshAccount}>
+                      重试
+                    </button>
+                  </div>
+                ) : (
+                  <button className="btn" onClick={login}>
+                    {loggingIn ? "等待浏览器…（取消）" : "登录 SiteMoment"}
+                  </button>
+                )}
+              </div>
             </div>
-          )}
-          {page === "collectors" ? (
-            <CollectorsPage />
-          ) : page === "settings" ? (
-            <SettingsPage account={account} info={info} sites={sites} onAccount={setAccount} onLogin={login} onSitesChanged={reloadSites}
-              onModelChanged={() => setModelRev((n) => n + 1)} />
-          ) : !site ? (
-            <div className="content"><div className="empty">还没有站点。<button className="btn primary" onClick={() => setAdding(true)}>添加第一个站点</button></div></div>
-          ) : page === "keywords" ? (
-            <KeywordsPage key={site.id} site={site} account={account} onCreditsUsed={refreshAccount} />
-          ) : page === "health" ? (
-            <HealthPage key={site.id} site={site} />
-          ) : page === "tasks" ? (
-            <TasksPage key={site.id} site={site} />
-          ) : page === "reports" ? (
-            <ReportsPage key={site.id} site={site} openId={openReport} />
-          ) : (
-            <OverviewPage key={site.id} site={site} status={statuses[site.id]} paused={syncPaused} onChanged={reloadSites} onOpenHealth={() => setPage("health")} />
-          )}
-        </main>
-        {agentOpen && <AgentPanel site={site} account={account} modelRev={modelRev} onOpenSettings={() => setPage("settings")} onCreditsUsed={refreshAccount} />}
+          </aside>
+          <div className="workspaces">
+            {uiState === "loading" && (
+              <div className="toolbar" role="status">
+                正在恢复标签…
+              </div>
+            )}
+            {(error || navigation.error) && (
+              <div className="toolbar error" role="alert">
+                {navigation.error || error}
+              </div>
+            )}
+            {uiState === "error" && (
+              <div className="toolbar">
+                <span>标签恢复失败</span>
+                <button className="btn" onClick={restore}>
+                  重试
+                </button>
+              </div>
+            )}
+            {human && (
+              <div className="toolbar notice">
+                <span className="grow">
+                  本机浏览器在查「{human.collector}」时遇到人工验证。还有 {humans.length - 1} 项待处理。
+                  {human.humanDeadline
+                    ? `剩余 ${Math.max(0, Math.ceil(human.humanDeadline - now / 1000))} 秒`
+                    : "请尽快处理"}
+                  。
+                </span>
+                <button
+                  className="btn"
+                  onClick={() =>
+                    api.revealRun(human.id).then(
+                      () => setHumanError(""),
+                      async (e) => {
+                        setHumanError(errText(e));
+                        try {
+                          await reloadHumans();
+                        } catch (refreshError) {
+                          setHumanError(`${errText(e)}；重新读取队列失败：${errText(refreshError)}`);
+                        }
+                      },
+                    )
+                  }
+                >
+                  显示窗口
+                </button>
+              </div>
+            )}
+            {humanError && (
+              <div className="toolbar error" role="alert">
+                {humanError}
+              </div>
+            )}
+            {uiState === "ready" &&
+              tabs.map((t) => (
+                <TabWorkspace
+                  key={t.id}
+                  tab={t}
+                  site={t.kind === "site" ? (sites.find((s) => s.id === t.siteId) ?? null) : null}
+                  active={t.id === activeTab && !collectorsOpen && !settings}
+                  status={t.siteId ? statuses[t.siteId] : undefined}
+                  paused={syncPaused}
+                  account={account}
+                  modelRev={modelRev}
+                  agentOpen={agentOpen}
+                  portfolioRev={portfolioRev}
+                  notice={notices[t.id]}
+                  bindingJump={bindingJump?.siteId === t.siteId ? bindingJump : undefined}
+                  onUpdate={updateTab}
+                  onChanged={reloadSites}
+                  onCreditsUsed={refreshAccount}
+                  onOpenSite={(id, days) => {
+                    const existing = tabs.some((t) => t.siteId === id);
+                    openTarget(
+                      { kind: "site", siteId: id },
+                      existing ? undefined : "overview",
+                      existing ? undefined : days,
+                    );
+                  }}
+                  onGlobalSettings={setSettings}
+                />
+              ))}
+            {collectorsOpen && (
+              <main>
+                <CollectorsPage />
+              </main>
+            )}
+          </div>
+        </div>
+        {settings && (
+          <GlobalSettings
+            initialCategory={settings}
+            account={account}
+            accountState={accountState}
+            onRetryAccount={refreshAccount}
+            info={info}
+            sites={sites}
+            onAccount={acceptAccount}
+            onLogin={login}
+            onSitesChanged={reloadSites}
+            onModelChanged={() => setModelRev((n) => n + 1)}
+            onDone={() => setSettings(null)}
+            onAdd={() => setAdding(true)}
+            onReorder={(ordered) => {
+              siteOrder.current = ordered.map((s) => s.id);
+              setSites(ordered);
+              save(navigation);
+            }}
+            onOpenSiteSettings={(id, source = "gsc") => {
+              openTarget({ kind: "site", siteId: id }, "site-settings");
+              setBindingJump((previous) => ({ siteId: id, source, revision: (previous?.revision ?? 0) + 1 }));
+              setSettings(null);
+            }}
+          />
+        )}
       </div>
-      <StatusBar status={site ? statuses[site.id] : undefined} progress={site ? progress[site.id] ?? null : null} info={info} siteId={site?.id}
-        account={account} collect={collect} paused={syncPaused}
-        onStop={site ? () => api.stopSync(site.id).catch((e) => setError(errText(e))) : undefined}>
-        <Notices onOpen={openNotice} />
-      </StatusBar>
+      <StatusBar
+        status={site ? statuses[site.id] : undefined}
+        progress={site ? (progress[site.id] ?? null) : null}
+        info={info}
+        siteId={site?.id}
+        siteHost={site?.host}
+        statuses={
+          site ? undefined : Object.values(statuses).filter((status) => sites.some((s) => s.id === status.siteId))
+        }
+        account={account}
+        collect={collect}
+        paused={syncPaused}
+        onOpenProgress={openProgress}
+        onStop={site ? () => api.stopSync(site.id).catch((e) => setError(errText(e))) : undefined}
+      />
+      {picker && (
+        <SitePicker
+          mode={picker}
+          sites={sites}
+          tabs={tabs}
+          scores={scores}
+          statuses={statuses}
+          onClose={() => setPicker(null)}
+          onPick={(target) => {
+            dispatchTabs({ type: picker, target });
+            setCollectorsOpen(false);
+            setPicker(null);
+          }}
+          onAdd={() => {
+            setPicker(null);
+            setAdding(true);
+          }}
+          onManage={() => {
+            setPicker(null);
+            setSettings("站点");
+          }}
+        />
+      )}
       {adding && (
-        <AddSite onCancel={() => setAdding(false)} onDone={async (s) => { setAdding(false); await reloadSites(); setSiteId(s.id); setPage("overview"); }} />
+        <AddSite
+          onCancel={() => setAdding(false)}
+          onDone={async (s) => {
+            setAdding(false);
+            await reloadSites();
+            setSettings(null);
+            openTarget({ kind: "site", siteId: s.id });
+          }}
+        />
       )}
     </div>
   );
+}
+
+function TaskBadge({ siteId }: { siteId?: number }) {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (!siteId) return;
+    let live = true;
+    const load = () =>
+      api
+        .tasks(siteId)
+        .then((items) => {
+          if (live) setCount((items ?? []).filter((t) => t.status === "proposed").length);
+        })
+        .catch(() => {});
+    void load();
+    const off = onEvent<{ siteId: number }>("tasks:changed", (event) => {
+      if (event.siteId === siteId) void load();
+    });
+    return () => {
+      live = false;
+      off();
+    };
+  }, [siteId]);
+  return count ? <small>{count}</small> : null;
 }

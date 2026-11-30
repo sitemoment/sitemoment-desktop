@@ -14,12 +14,14 @@ import (
 	"github.com/sitemoment/sitemoment-desktop/internal/gasync"
 	"github.com/sitemoment/sitemoment-desktop/internal/google"
 	"github.com/sitemoment/sitemoment-desktop/internal/gscsync"
+	"github.com/sitemoment/sitemoment-desktop/internal/mxdp"
+	"github.com/sitemoment/sitemoment-desktop/internal/mxdpsync"
 	"github.com/sitemoment/sitemoment-desktop/internal/store"
 )
 
 // Source is one data source a site can be bound to.
 type Source interface {
-	// Name is "gsc", "ga" or "bing".
+	// Name is "gsc", "ga", "bing" or "mxdp".
 	Name() string
 	Bound(site store.Site) bool
 	Sync(ctx context.Context, site store.Site) (gscsync.Result, error)
@@ -52,15 +54,26 @@ func (b BingSource) Sync(ctx context.Context, site store.Site) (gscsync.Result, 
 	return b.Syncer.SyncSite(ctx, site)
 }
 
-var sourceLabels = map[string]string{"gsc": "Search Console", "ga": "GA4", "bing": "Bing"}
+// MXDPSource syncs a site's product data (MXDP).
+type MXDPSource struct{ Syncer *mxdpsync.Syncer }
+
+func (MXDPSource) Name() string            { return "mxdp" }
+func (MXDPSource) Bound(s store.Site) bool { return s.MXDPBase != "" }
+func (m MXDPSource) Sync(ctx context.Context, site store.Site) (gscsync.Result, error) {
+	return m.Syncer.SyncSite(ctx, site)
+}
+
+var sourceLabels = map[string]string{"gsc": "Search Console", "ga": "GA4", "bing": "Bing", "mxdp": "产品数据"}
 
 // SyncStatus is the latest sync state of a site, sent as event "sync:status".
 type SyncStatus struct {
-	SiteID   int64  `json:"siteId"`
-	State    string `json:"state"` // running | done | failed | stopped
-	Error    string `json:"error,omitempty"`
-	Requests int    `json:"requests"`
-	At       int64  `json:"at"`
+	Remaining      int    `json:"remaining"`
+	NextBackfillAt int64  `json:"nextBackfillAt,omitempty"`
+	SiteID         int64  `json:"siteId"`
+	State          string `json:"state"` // running | done | failed | stopped
+	Error          string `json:"error,omitempty"`
+	Requests       int    `json:"requests"`
+	At             int64  `json:"at"`
 }
 
 // defaultConcurrency caps how many sites sync at once: backfills are slow
@@ -411,12 +424,15 @@ func (s *SyncService) run(ctx context.Context, cancel context.CancelFunc, token,
 		default:
 			sourceErrs[src.Name()] = syncMessage(serr)
 			problems = append(problems, sourceLabels[src.Name()]+"："+sourceErrs[src.Name()])
-			retry = retry || errors.Is(serr, google.ErrRateLimited) || errors.Is(serr, bing.ErrThrottled)
+			retry = retry || errors.Is(serr, google.ErrRateLimited) || errors.Is(serr, bing.ErrThrottled) || errors.Is(serr, mxdp.ErrRateLimited)
 		}
 	}
 	<-sem
 
-	st := SyncStatus{SiteID: siteID, State: "done", Requests: total, At: time.Now().Unix()}
+	st := SyncStatus{SiteID: siteID, State: "done", Requests: total, Remaining: remaining, At: time.Now().Unix()}
+	if remaining > 0 {
+		st.NextBackfillAt = s.NextBackfillAt()
+	}
 	switch {
 	case ctx.Err() != nil:
 		st.State = "stopped"
@@ -561,6 +577,26 @@ func syncMessage(err error) string {
 		return "Bing 限流，稍后自动重试"
 	case errors.Is(err, gscsync.ErrNotBound):
 		return "还没有选择 Search Console 资源"
+	case errors.Is(err, errNoMXDPToken):
+		return "产品数据的 token 不在钥匙串里，请重新连接"
+	case errors.Is(err, errMXDPOtherBase):
+		return "产品数据没有连接到这个地址，请重新连接"
+	case errors.Is(err, mxdp.ErrUnauthorized), errors.Is(err, mxdp.ErrForbidden):
+		return "产品数据：token 无效或权限不足"
+	case errors.Is(err, mxdp.ErrRateLimited):
+		return "产品数据接口限流，稍后自动重试"
+	case errors.Is(err, mxdp.ErrProtocol):
+		return "这个地址返回的不是 MXDP/1 数据"
+	case errors.Is(err, mxdp.ErrNotFound):
+		return "这个地址没有开启 MXDP"
+	case errors.Is(err, mxdp.ErrServer):
+		return "产品数据接口出错（服务器 5xx），稍后再试"
+	case errors.Is(err, mxdp.ErrTooLarge):
+		return "产品数据接口返回的内容太大（超过 32 MB）"
+	case errors.Is(err, mxdp.ErrBadBase):
+		return "产品数据的地址必须是 https 开头（本地开发可以用 http://localhost）"
+	case errors.Is(err, mxdpsync.ErrNotBound):
+		return "还没有绑定产品数据"
 	default:
 		return err.Error()
 	}

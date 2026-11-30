@@ -276,3 +276,39 @@ func TestProgressBing(t *testing.T) {
 		t.Fatalf("bing slices = %+v, want 1 with LastFetched %d", bing.Slices, now)
 	}
 }
+
+// TestProgressMXDP checks the 产品数据 row: 回填中 until a complete sync,
+// the readable resources as its label and the newest local day.
+func TestProgressMXDP(t *testing.T) {
+	st := openStore(t)
+	site, _ := st.AddSite(ctx, "progress-mxdp.example.com", time.Now().Unix())
+	s := &SyncService{Store: st}
+	rows, err := s.Progress(ctx)
+	if err != nil || len(rows[0].Sources) != 0 {
+		t.Fatalf("unbound: %+v, %v", rows, err)
+	}
+	if err := st.BindMXDP(ctx, site.ID, "https://example.com/mxdp/v1"); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ = s.Progress(ctx)
+	src := findSource(t, rows[0], "mxdp")
+	if src.Label != "产品数据" || src.State != stateBackfilling || len(src.Slices) != 1 || src.Slices[0].Label != "全部资源" {
+		t.Fatalf("before a sync: %+v", src)
+	}
+	st.SaveMXDPProduct(ctx, "https://example.com/mxdp/v1", store.MXDPProduct{SiteID: site.ID, ProductID: "p", FetchedAt: 1,
+		Manifest: `{"resources":[{"name":"errors"},{"name":"requests"},{"name":"ai"}]}`})
+	st.PutMXDPRequests(ctx, site.ID, "https://example.com/mxdp/v1", []store.MXDPRequest{{ID: "x", Day: "2026-11-08", Route: "GET /", Total: 1}}, "", 1)
+	now := time.Now().Unix()
+	st.MarkMXDPFetched(ctx, site.ID, "https://example.com/mxdp/v1", now)
+	rows, _ = s.Progress(ctx)
+	src = findSource(t, rows[0], "mxdp")
+	sl := src.Slices[0]
+	if src.State != stateDone || sl.Label != "错误 · 接口 · AI 调用" || sl.NewestDay != "2026-11-08" || sl.LastFetched != now {
+		t.Fatalf("after a sync: %+v %+v", src, sl)
+	}
+	s.sourceErr = map[int64]map[string]string{site.ID: {"mxdp": "产品数据：token 无效或权限不足"}}
+	rows, _ = s.Progress(ctx)
+	if src := findSource(t, rows[0], "mxdp"); src.State != stateFailedLabel || src.Error != "产品数据：token 无效或权限不足" {
+		t.Fatalf("failed: %+v", src)
+	}
+}

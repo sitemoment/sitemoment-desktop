@@ -74,6 +74,11 @@ type Deps struct {
 	Cloud      Cloud
 	// Tasks backs create_task and list_tasks (nil: they answer that tasks are unavailable).
 	Tasks Tasks
+	// Product reads error samples and stacks live for product_errors (nil:
+	// that part answers that it is unavailable; the local tools still work).
+	Product Product
+	// Portfolio backs sites_overview (nil: the tool is not offered).
+	Portfolio Portfolio
 	// CrawlPages caps site_crawl (default 150).
 	CrawlPages int
 	Now        func() time.Time
@@ -93,7 +98,9 @@ const maxCrawls = 20
 // Env is what one tool call sees: the shared clients and the session's site.
 type Env struct {
 	*Deps
-	// Site is the session's site (ID 0 when the session has none).
+	// Site is the site the call reads: the session's site (ID 0 when the
+	// session has none), or the one a local data tool's site argument names
+	// (forSite).
 	Site store.Site
 	// SessionID is the session the call belongs to (create_task records it).
 	SessionID int64

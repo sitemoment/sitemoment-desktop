@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>SiteMoment · 导航和数据范围 mockup（2026-11-29）</title>
+<style>
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --chrome: #080a0f; --surface-0: #0b0e14; --surface-1: #11151d; --surface-2: #1a1f2a;
+  --text-1: #e6e9ef; --text-2: #aab1bf; --text-3: #6d7586;
+  --line: #1f2531; --grid: #1c222d; --accent: #8b6cf0;
+  --s1: #1399b0; --s2: #8b6cf0; --s3: #d29922; --s4: #3fb950; --s5: #e8618c;
+  --good: #3fb950; --warn: #d29922; --bad: #f85149;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 32px; background: #05070a; color: var(--text-1); font: 12.5px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+.mono, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+h1 { font-size: 18px; margin: 0 0 4px; }
+.lead { color: var(--text-2); margin: 0 0 28px; max-width: 980px; }
+.frame-title { display: flex; align-items: baseline; gap: 12px; margin: 36px 0 10px; }
+.frame-title b { font-size: 15px; }
+.frame-title span { color: var(--text-3); }
+.note { color: var(--text-2); margin: 8px 0 0; max-width: 1280px; }
+.note b { color: var(--accent); }
+
+/* tabs */
+.tabs { display: flex; align-items: flex-end; gap: 2px; height: 34px; margin-left: 4px; flex: 1; min-width: 0; }
+.tab { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px 0 10px; border: 1px solid transparent; border-bottom: 0; border-radius: 7px 7px 0 0; color: var(--text-3); font-size: 12px; max-width: 200px; }
+.tab .tf { width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center; font-size: 9px; font-weight: 700; background: var(--surface-2); color: var(--text-2); flex: none; }
+.tab .x { color: var(--text-3); font-size: 11px; margin-left: 4px; }
+.tab .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--good); flex: none; }
+.tab.on { background: var(--surface-0); border-color: var(--line); color: var(--text-1); position: relative; top: 1px; }
+.tab.add { color: var(--text-2); padding: 0 10px; }
+.tb.withtabs { align-items: flex-end; padding-bottom: 0; }
+.tb.withtabs .dots { align-self: center; }
+.tb.withtabs .right { align-self: center; }
+
+/* window */
+.win { width: 1280px; height: 760px; border: 1px solid #2a3140; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; background: var(--surface-0); position: relative; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+.tb { height: 34px; flex: none; display: flex; align-items: center; background: var(--chrome); border-bottom: 1px solid var(--line); padding: 0 10px; gap: 8px; }
+.dots { display: flex; gap: 7px; width: 70px; } .dots i { width: 11px; height: 11px; border-radius: 50%; background: #3a3f4a; }
+.dots i:nth-child(1){background:#f25f58}.dots i:nth-child(2){background:#fbbe2e}.dots i:nth-child(3){background:#38c84a}
+.tb .cmd { margin: 0 auto; font-family: var(--mono); font-size: 11px; color: var(--text-3); border: 1px solid var(--line); border-radius: 5px; padding: 2px 10px; background: var(--surface-1); min-width: 320px; text-align: center; }
+.tb .right { display: flex; gap: 6px; }
+.tbtn { font-size: 11px; color: var(--text-2); border: 1px solid var(--line); border-radius: 5px; padding: 1px 8px; background: var(--surface-1); }
+.tbtn.on { color: var(--accent); border-color: var(--accent); }
+.tbtn .badge { color: var(--warn); }
+.body { flex: 1; display: flex; min-height: 0; }
+.status { height: 24px; flex: none; display: flex; align-items: center; gap: 18px; padding: 0 12px; background: #0e2a33; color: var(--text-2); font-size: 11px; }
+.status .grow { flex: 1; }
+
+/* side */
+.side { width: 232px; flex: none; border-right: 1px solid var(--line); display: flex; flex-direction: column; background: var(--surface-0); }
+.scope { margin: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-1); display: flex; gap: 10px; align-items: center; position: relative; }
+.scope.open { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(139,108,240,.25); }
+.fav { flex: none; width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; font-weight: 700; font-size: 11px; background: #0f3640; color: #5fd0e2; }
+.fav.multi { background: #2a2250; color: #b9a6ff; }
+.scope .t { flex: 1; min-width: 0; line-height: 1.3; }
+.scope .t b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scope .t small { color: var(--text-3); font-size: 11px; }
+.scope .caret { color: var(--text-3); }
+.kbd { font-family: var(--mono); font-size: 10px; color: var(--text-3); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.navlabel { font-size: 10.5px; letter-spacing: .08em; color: var(--text-3); padding: 6px 18px 4px; font-weight: 600; }
+.nav { display: grid; gap: 2px; padding: 0 8px; }
+.nav a { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 8px; border-radius: 6px; color: var(--text-2); }
+.nav a .i { width: 18px; text-align: center; font-size: 14px; }
+.nav a .c { margin-left: auto; font-family: var(--mono); font-size: 10.5px; color: var(--text-3); }
+.nav a .c.bad { color: var(--bad); } .nav a .c.warn { color: var(--warn); }
+.nav a.on { background: var(--surface-2); color: var(--text-1); box-shadow: inset 2px 0 0 var(--accent); }
+.nav a.dim { opacity: .45; }
+.side .grow { flex: 1; }
+.global { border-top: 1px solid var(--line); padding: 8px; display: grid; gap: 2px; }
+.acct { display: flex; gap: 8px; align-items: center; padding: 8px 8px 4px; }
+.av { width: 26px; height: 26px; border-radius: 6px; background: var(--surface-2); color: var(--accent); display: grid; place-items: center; font-weight: 700; }
+.acct small { display: block; color: var(--text-3); font-size: 11px; line-height: 1.2; }
+
+/* main */
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.toolbar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); color: var(--text-2); }
+.toolbar .grow { flex: 1; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg span { padding: 2px 10px; color: var(--text-3); font-size: 11.5px; } .seg span.on { background: var(--surface-2); color: var(--text-1); }
+.btn { border: 1px solid var(--line); background: var(--surface-1); border-radius: 6px; padding: 3px 10px; color: var(--text-1); font-size: 12px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.danger { color: var(--bad); border-color: #5a2a2a; }
+.content { flex: 1; overflow: hidden; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.kpi { padding: 10px 12px; border-right: 1px solid var(--line); background: var(--surface-1); }
+.kpi:last-child { border-right: 0; }
+.kpi .l { display: flex; justify-content: space-between; color: var(--text-3); font-size: 11px; }
+.kpi .v { font-family: var(--mono); font-size: 22px; margin: 2px 0; }
+.up { color: var(--good); font-family: var(--mono); font-size: 11px; } .down { color: var(--bad); font-family: var(--mono); font-size: 11px; }
+.panel { border: 1px solid var(--line); border-radius: 8px; background: var(--surface-1); padding: 10px 12px; }
+.panel h3 { margin: 0 0 2px; font-size: 12.5px; } .panel .sub { color: var(--text-3); font-size: 11px; }
+.row2 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px; min-height: 0; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th { text-align: left; color: var(--text-3); font-weight: 500; font-size: 11px; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+td { padding: 5px 6px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+td.n, th.n { text-align: right; font-family: var(--mono); }
+.chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-2); }
+.chip i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
+.empty { color: var(--text-3); }
+.st-good { color: var(--good); } .st-warn { color: var(--warn); } .st-bad { color: var(--bad); }
+
+/* agent */
+.agent { width: 300px; flex: none; border-left: 1px solid var(--line); background: var(--surface-0); display: flex; flex-direction: column; }
+.agent .h { display: flex; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid var(--line); font-weight: 600; font-size: 11px; letter-spacing: .06em; }
+.agent .h span { color: var(--text-3); font-weight: 400; letter-spacing: 0; }
+.agent .b { flex: 1; padding: 12px; color: var(--text-3); }
+.agent .f { margin: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 10px; color: var(--text-3); }
+.agent .f .scopetag { display: inline-block; margin-top: 8px; font-size: 11px; color: var(--text-2); border: 1px solid var(--line); border-radius: 5px; padding: 0 6px; }
+
+/* dropdown */
+.dd { position: absolute; left: 10px; top: 94px; width: 300px; background: var(--surface-1); border: 1px solid #343c4d; border-radius: 10px; box-shadow: 0 18px 50px rgba(0,0,0,.6); z-index: 5; overflow: hidden; }
+.dd .search { margin: 10px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--text-3); background: var(--surface-0); display: flex; justify-content: space-between; }
+.dd .sec { border-top: 1px solid var(--line); padding: 4px 0; }
+.dd .it { display: flex; align-items: center; gap: 9px; padding: 6px 12px; }
+.dd .it.hi { background: var(--surface-2); }
+.cb { width: 14px; height: 14px; border: 1px solid #485064; border-radius: 3px; display: grid; place-items: center; font-size: 10px; flex: none; }
+.cb.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.dd .it .h { flex: 1; } .dd .it .s { font-family: var(--mono); font-size: 11px; }
+.dd .foot { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--surface-0); }
+.dd .foot2 { display: flex; justify-content: space-between; padding: 8px 12px; border-top: 1px solid var(--line); color: var(--text-2); }
+.callout { position: absolute; background: #2a2250; color: #ddd3ff; border: 1px solid var(--accent); border-radius: 6px; padding: 4px 8px; font-size: 11px; z-index: 6; max-width: 230px; }
+.callout::before { content: attr(data-n); display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 10px; margin-right: 6px; font-weight: 700; }
+.dimmed::after { content: ""; position: absolute; inset: 34px 0 24px 232px; background: rgba(5,7,10,.45); z-index: 4; }
+
+/* settings */
+.settings { flex: 1; display: flex; min-height: 0; }
+.setnav { width: 200px; border-right: 1px solid var(--line); padding: 14px 8px; display: grid; align-content: start; gap: 2px; background: var(--surface-0); }
+.setnav a { padding: 5px 10px; border-radius: 6px; color: var(--text-2); }
+.setnav a.on { background: var(--surface-2); color: var(--text-1); box-shadow: inset 2px 0 0 var(--accent); }
+.setmain { flex: 1; padding: 18px 24px; display: grid; align-content: start; gap: 12px; overflow: hidden; }
+.sethead { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.sethead b { font-size: 14px; } .sethead .grow { flex: 1; }
+.src { display: grid; grid-template-columns: 130px 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--grid); }
+.src:last-child { border-bottom: 0; }
+.src .k { color: var(--text-3); }
+.src .acts { display: flex; gap: 6px; }
+.toggle { width: 30px; height: 17px; border-radius: 9px; background: var(--accent); position: relative; display: inline-block; vertical-align: middle; }
+.toggle::after { content: ""; position: absolute; right: 2px; top: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff; }
+.toggle.off { background: #39404f; } .toggle.off::after { right: auto; left: 2px; }
+</style>
+</head>
+<body>
+<h1>导航 · 站点标签页 · 示意图</h1>
+<p class="lead">配合 <span class="mono">docs/plans/2026-11-29-navigation-and-scope.md</span>。核心：<b>一个站点一个标签页</b>，像浏览器一样——heartie.net 开着，再开 kition.ai，两边各自停在自己的页面、时间范围、滚动位置和 Agent 会话，切回来什么都没丢。全局设置在标题栏 ⚙；每个站点自己的设置在「站点设置」。数字是示意。</p>
+
+<div class="frame-title"><b>① heartie.net 标签 · 搜索 › Google</b><span>标签栏在标题栏里；左侧菜单是当前标签这个站点的</span></div>
+<div class="win">
+  <div class="tb withtabs"><div class="dots"><i></i><i></i><i></i></div><div class="tabs"><span class="tab on"><span class="tf" style="background:#0f3640;color:#5fd0e2">H</span>heartie.net<span class="x">×</span></span><span class="tab"><span class="tf" style="background:#2a2a3a;color:#c9c9e8">K</span>kition.ai<span class="x">×</span></span><span class="tab"><span class="tf">▦</span>全部站点<span class="x">×</span></span><span class="tab add">＋</span></div><div class="right"><span class="tbtn">🔔 <span class="badge">2</span></span><span class="tbtn">⚙ 设置</span><span class="tbtn on">Agent ◨</span></div></div>
+  <div class="body"><aside class="side">
+      <div class="scope"><span class="fav">H</span><span class="t"><b>heartie.net</b><small><span class="st-good">●90</span> · 已同步 01:35</small></span><span class="caret">▾</span></div>
+      <div class="nav"><a class=""><span class="i">◧</span>概览</a><a class="on"><span class="i">⌖</span>搜索</a><a class=""><span class="i">◔</span>流量</a><a class=""><span class="i">◈</span>产品</a><a class=""><span class="i">⌕</span>关键词</a><a class=""><span class="i">✚</span>体检<span class="c warn">P1 1</span></a><a class=""><span class="i">☑</span>任务<span class="c">2</span></a><a class=""><span class="i">▤</span>报告</a><a class=""><span class="i">⚙</span>站点设置</a></div>
+      <div class="grow"></div>
+      <div class="global"><div class="nav" style="padding:0"><a><span class="i">⧉</span>采集器<span class="c">0/200</span></a></div>
+        <div class="acct"><span class="av">A</span><span>allentatakai<small>free · 额度 11.61 / 200</small></span></div></div>
+    </aside><main class="main">
+      <div class="toolbar"><div class="seg"><span class="on">Google</span><span>Bing</span></div><span class="mono">sc-domain:heartie.net</span><span class="grow"></span><div class="seg"><span>7d</span><span class="on">28d</span><span>90d</span></div><span class="btn">立即同步</span></div>
+      <div class="content">
+        <div class="kpis">
+          <div class="kpi"><div class="l">点击<span>GSC</span></div><div class="v">222</div><span class="up">↑ 1607.7%</span></div>
+          <div class="kpi"><div class="l">展示<span>GSC</span></div><div class="v">13.9K</div><span class="up">↑ 1826.6%</span></div>
+          <div class="kpi"><div class="l">CTR<span>GSC</span></div><div class="v">1.59%</div><span class="down">↓ 0.20 pt</span></div>
+          <div class="kpi"><div class="l">平均排名<span>GSC</span></div><div class="v">12.0</div><span class="down">↓ 4.3</span></div>
+        </div>
+        <div class="panel"><h3>每日点击 · 本期与上期</h3><div class="sub">2026-11-01 至 11-28，对比 10-04 至 10-31</div>
+          <svg width="100%" height="150" viewBox="0 0 700 150" preserveAspectRatio="none"><g stroke="#1c222d"><line x1="0" y1="30" x2="700" y2="30"/><line x1="0" y1="75" x2="700" y2="75"/><line x1="0" y1="120" x2="700" y2="120"/></g>
+            <polyline fill="none" stroke="#8b6cf0" stroke-dasharray="4 4" stroke-width="1.5" points="0,140 50,138 100,141 150,137 200,139 250,138 300,140 350,136 400,139 450,138 500,140 550,137 600,139 650,138 700,139"/>
+            <polyline fill="none" stroke="#1399b0" stroke-width="2" points="0,132 50,128 100,138 150,126 200,131 250,120 300,110 350,118 400,104 450,124 500,96 550,60 600,40 650,52 700,24"/></svg></div>
+        <div class="row2">
+          <div class="panel"><h3>查询词</h3><table><tr><th>查询词</th><th class="n">点击</th><th class="n">展示</th><th class="n">排名</th></tr>
+            <tr><td>heartie</td><td class="n">17</td><td class="n">273</td><td class="n">1.6</td></tr><tr><td>roleplay story ideas</td><td class="n">3</td><td class="n">11</td><td class="n">10.0</td></tr><tr><td>character conversation</td><td class="n">2</td><td class="n">2</td><td class="n">26.0</td></tr></table></div>
+          <div class="panel"><h3>页面</h3><table><tr><th>页面</th><th class="n">点击</th><th class="n">排名</th></tr>
+            <tr><td>/</td><td class="n">61</td><td class="n">3.2</td></tr><tr><td>/blog/ai-chat-apps…</td><td class="n">22</td><td class="n">9.8</td></tr><tr><td>/characters/mr-darcy</td><td class="n">9</td><td class="n">14.1</td></tr></table></div>
+        </div>
+      </div>
+    </main><aside class="agent"><div class="h">SEO AGENT <span>SiteMoment 托管</span></div><div class="b">问 Agent 关于 heartie.net 的问题…</div><div class="f">问 Agent…<br><span class="scopetag">会话：heartie.net（每个标签各自的会话）</span></div></aside></div>
+  <div class="status"><span>● heartie.net：GSC 已完成 · GA4 已完成 · Bing 已完成 · 产品数据 已完成</span><span class="grow"></span><span>vdev</span></div>
+  <div class="callout" data-n="1" style="left:300px;top:250px;max-width:360px">↑ 标签栏：一个站点一个标签，× 关闭，＋ 打开另一个站点</div>
+  <div class="callout" data-n="2" style="left:290px;top:610px;max-width:420px">← 左上角是当前标签的站点（▾ 换成别的站点）</div>
+  <div class="callout" data-n="3" style="left:290px;top:652px;max-width:420px">← 全局区：采集器、账号（所有标签共用）</div>
+  <div class="callout" data-n="4" style="left:1040px;top:300px">↑ 全局设置在标题栏 ⚙</div>
+</div>
+<p class="note">快捷键：<b>⌘T</b> 打开站点（新标签），<b>⌘W</b> 关闭标签，<b>⌘1…⌘9</b> / <b>Ctrl+Tab</b> 切换标签。重开应用恢复上次打开的标签。一个站点只开一个标签：再打开已开着的站点就切到那个标签。</p>
+
+<div class="frame-title"><b>② 点 ＋（或 ⌘T）打开站点</b><span>选一个站点，在新标签里打开；已打开的站点标「已打开」，点了就切过去</span></div>
+<div class="win dimmed">
+  <div class="tb withtabs"><div class="dots"><i></i><i></i><i></i></div><div class="tabs"><span class="tab on"><span class="tf" style="background:#0f3640;color:#5fd0e2">H</span>heartie.net<span class="x">×</span></span><span class="tab"><span class="tf" style="background:#2a2a3a;color:#c9c9e8">K</span>kition.ai<span class="x">×</span></span><span class="tab"><span class="tf">▦</span>全部站点<span class="x">×</span></span><span class="tab add">＋</span></div><div class="right"><span class="tbtn">🔔 <span class="badge">2</span></span><span class="tbtn">⚙ 设置</span><span class="tbtn on">Agent ◨</span></div></div>
+  <div class="body"><aside class="side">
+      <div class="scope"><span class="fav">H</span><span class="t"><b>heartie.net</b><small><span class="st-good">●90</span> · 已同步 01:35</small></span><span class="caret">▾</span></div>
+      <div class="nav"><a class=""><span class="i">◧</span>概览</a><a class="on"><span class="i">⌖</span>搜索</a><a class=""><span class="i">◔</span>流量</a><a class=""><span class="i">◈</span>产品</a><a class=""><span class="i">⌕</span>关键词</a><a class=""><span class="i">✚</span>体检<span class="c warn">P1 1</span></a><a class=""><span class="i">☑</span>任务<span class="c">2</span></a><a class=""><span class="i">▤</span>报告</a><a class=""><span class="i">⚙</span>站点设置</a></div>
+      <div class="grow"></div>
+      <div class="global"><div class="nav" style="padding:0"><a><span class="i">⧉</span>采集器<span class="c">0/200</span></a></div>
+        <div class="acct"><span class="av">A</span><span>allentatakai<small>free · 额度 11.61 / 200</small></span></div></div>
+    </aside><main class="main"><div class="toolbar"><div class="seg"><span class="on">Google</span><span>Bing</span></div><span class="grow"></span></div><div class="content"><div class="kpis"><div class="kpi"><div class="l">点击</div><div class="v">222</div></div><div class="kpi"><div class="l">展示</div><div class="v">13.9K</div></div><div class="kpi"><div class="l">CTR</div><div class="v">1.59%</div></div><div class="kpi"><div class="l">平均排名</div><div class="v">12.0</div></div></div></div></main><aside class="agent"><div class="h">SEO AGENT <span>SiteMoment 托管</span></div><div class="b">问 Agent 关于 heartie.net 的问题…</div><div class="f">问 Agent…<br><span class="scopetag">会话：heartie.net（每个标签各自的会话）</span></div></aside></div>
+  <div class="status"><span>● 已同步 01:35</span><span class="grow"></span><span>vdev</span></div>
+  <div class="dd" style="left:470px;top:36px">
+    <div class="search"><span>🔍 打开站点…</span><span class="kbd">esc</span></div>
+    <div class="sec">
+      <div class="it"><span style="width:14px">▦</span><span class="h">全部站点 <span style="color:var(--text-3)">· 并排看所有站点</span></span><span class="s" style="color:var(--text-3)">已打开</span></div>
+    </div>
+    <div class="sec">
+      <div class="it"><span class="fav" style="width:20px;height:20px">H</span><span class="h">heartie.net</span><span class="s" style="color:var(--text-3)">已打开</span></div>
+      <div class="it"><span class="fav" style="width:20px;height:20px;background:#2a2a3a;color:#c9c9e8">K</span><span class="h">kition.ai</span><span class="s" style="color:var(--text-3)">已打开</span></div>
+      <div class="it hi"><span class="fav" style="width:20px;height:20px;background:#3a2f17;color:#f1c56b">T</span><span class="h">thumbnailsnap.com</span><span class="s st-good">●84</span></div>
+      <div class="it"><span class="fav" style="width:20px;height:20px;background:#1f3322;color:#7fd88b">C</span><span class="h">craftsail.com</span><span class="s st-bad">■ 失败</span></div>
+      <div class="it"><span class="fav" style="width:20px;height:20px;background:#3a1f2a;color:#f191b0">J</span><span class="h">jetformat.com</span><span class="s st-warn">▲ 未绑定</span></div>
+      <div class="it"><span class="fav" style="width:20px;height:20px">T</span><span class="h">toolkitmate.com</span><span class="s st-good">●77</span></div>
+    </div>
+    <div class="foot2"><span>＋ 添加站点</span><span>⚙ 管理站点</span></div>
+  </div>
+  <div class="callout" data-n="1" style="left:790px;top:250px;max-width:300px">← Enter：在新标签打开 thumbnailsnap.com，heartie.net 和 kition.ai 照常开着</div>
+</div>
+<p class="note">左上角站点卡片的 ▾ 是同一个列表，但含义是「把<b>当前标签</b>换成别的站点」；＋ 是「<b>再开</b>一个」。</p>
+
+<div class="frame-title"><b>③ 切到 kition.ai 标签</b><span>它停在自己上次看的「流量」页、90 天、自己的 Agent 会话；heartie.net 标签还在搜索页，切回去原样</span></div>
+<div class="win">
+  <div class="tb withtabs"><div class="dots"><i></i><i></i><i></i></div><div class="tabs"><span class="tab"><span class="tf" style="background:#0f3640;color:#5fd0e2">H</span>heartie.net<span class="x">×</span></span><span class="tab on"><span class="tf" style="background:#2a2a3a;color:#c9c9e8">K</span>kition.ai<span class="x">×</span></span><span class="tab"><span class="tf">▦</span>全部站点<span class="x">×</span></span><span class="tab add">＋</span></div><div class="right"><span class="tbtn">🔔 <span class="badge">2</span></span><span class="tbtn">⚙ 设置</span><span class="tbtn on">Agent ◨</span></div></div>
+  <div class="body"><aside class="side">
+      <div class="scope"><span class="fav" style="background:#2a2a3a;color:#c9c9e8">K</span><span class="t"><b>kition.ai</b><small><span class="st-good">●90</span> · GA4 回填中</small></span><span class="caret">▾</span></div>
+      <div class="nav"><a class=""><span class="i">◧</span>概览</a><a class=""><span class="i">⌖</span>搜索</a><a class="on"><span class="i">◔</span>流量</a><a class=""><span class="i">◈</span>产品</a><a class=""><span class="i">⌕</span>关键词</a><a class=""><span class="i">✚</span>体检<span class="c warn">P1 1</span></a><a class=""><span class="i">☑</span>任务<span class="c">2</span></a><a class=""><span class="i">▤</span>报告</a><a class=""><span class="i">⚙</span>站点设置</a></div>
+      <div class="grow"></div>
+      <div class="global"><div class="nav" style="padding:0"><a><span class="i">⧉</span>采集器<span class="c">0/200</span></a></div>
+        <div class="acct"><span class="av">A</span><span>allentatakai<small>free · 额度 11.61 / 200</small></span></div></div>
+    </aside>
+    <main class="main">
+      <div class="toolbar"><span>GA4 <span class="mono">Kition · properties/549924130</span></span><span class="grow"></span><div class="seg"><span>7d</span><span>28d</span><span class="on">90d</span></div><span class="btn">立即同步</span></div>
+      <div class="content">
+        <div class="kpis">
+          <div class="kpi"><div class="l">会话<span>GA4</span></div><div class="v">12.4K</div><span class="up">↑ 18.3%</span></div>
+          <div class="kpi"><div class="l">用户（按天累加）<span>GA4</span></div><div class="v">10.1K</div><span class="up">↑ 15.0%</span></div>
+          <div class="kpi"><div class="l">互动率<span>GA4</span></div><div class="v">61.2%</div><span class="up">↑ 2.4 pt</span></div>
+          <div class="kpi"><div class="l">关键事件<span>GA4</span></div><div class="v">318</div><span class="down">↓ 4.1%</span></div>
+        </div>
+        <div class="panel"><h3>每日会话 · 本期与上期</h3><div class="sub">2026-08-31 至 11-28，对比 06-02 至 08-30</div>
+          <svg width="100%" height="150" viewBox="0 0 700 150" preserveAspectRatio="none"><g stroke="#1c222d"><line x1="0" y1="30" x2="700" y2="30"/><line x1="0" y1="75" x2="700" y2="75"/><line x1="0" y1="120" x2="700" y2="120"/></g>
+            <polyline fill="none" stroke="#8b6cf0" stroke-dasharray="4 4" stroke-width="1.5" points="0,100 70,96 140,104 210,98 280,92 350,96 420,90 490,94 560,88 630,92 700,86"/>
+            <polyline fill="none" stroke="#1399b0" stroke-width="2" points="0,90 70,84 140,92 210,80 280,76 350,70 420,74 490,62 560,58 630,50 700,44"/></svg></div>
+        <div class="row2">
+          <div class="panel"><h3>着陆页</h3><table><tr><th>着陆页</th><th class="n">会话</th><th class="n">互动率</th><th class="n">变化</th></tr>
+            <tr><td>/</td><td class="n">5,102</td><td class="n">58%</td><td class="n up">+12%</td></tr><tr><td>/ai-image-generator</td><td class="n">2,318</td><td class="n">66%</td><td class="n up">+31%</td></tr><tr><td>/pricing</td><td class="n">604</td><td class="n">72%</td><td class="n down">−6%</td></tr></table></div>
+          <div class="panel"><h3>渠道</h3><table><tr><th>渠道</th><th class="n">会话</th><th class="n">占比</th></tr>
+            <tr><td>Organic Search</td><td class="n">7,820</td><td class="n">63%</td></tr><tr><td>Direct</td><td class="n">2,950</td><td class="n">24%</td></tr><tr><td>Referral</td><td class="n">1,130</td><td class="n">9%</td></tr></table></div>
+        </div>
+      </div>
+    </main><aside class="agent"><div class="h">SEO AGENT <span>SiteMoment 托管</span></div><div class="b">上次的会话：「为什么 /pricing 的关键事件下降？」…</div><div class="f">问 Agent…<br><span class="scopetag">会话：kition.ai（每个标签各自的会话）</span></div></aside></div>
+  <div class="status"><span>● kition.ai：GSC 已完成 · GA4 回填中（下次 05:15）</span><span class="grow"></span><span>vdev</span></div>
+  <div class="callout" data-n="1" style="left:300px;top:250px;max-width:380px">↑ 当前是 kition.ai 标签；heartie.net 标签在后台保持原样</div>
+</div>
+<p class="note">「全部站点」也是一个标签：里面是现在的并排表（每站一行，合计），点一行就在新标签打开那个站点。体检、任务在「全部站点」标签里是所有站点的合并列表（下一版）。</p>
+
+<div class="frame-title"><b>④ 站点设置（heartie.net 标签）</b><span>一个站点的东西集中在这：数据源绑定、AI 编程助手、体检、危险操作</span></div>
+<div class="win">
+  <div class="tb withtabs"><div class="dots"><i></i><i></i><i></i></div><div class="tabs"><span class="tab on"><span class="tf" style="background:#0f3640;color:#5fd0e2">H</span>heartie.net<span class="x">×</span></span><span class="tab"><span class="tf" style="background:#2a2a3a;color:#c9c9e8">K</span>kition.ai<span class="x">×</span></span><span class="tab"><span class="tf">▦</span>全部站点<span class="x">×</span></span><span class="tab add">＋</span></div><div class="right"><span class="tbtn">🔔 <span class="badge">2</span></span><span class="tbtn">⚙ 设置</span><span class="tbtn">Agent ◨</span></div></div>
+  <div class="body"><aside class="side">
+      <div class="scope"><span class="fav">H</span><span class="t"><b>heartie.net</b><small><span class="st-good">●90</span> · 已同步 01:35</small></span><span class="caret">▾</span></div>
+      <div class="nav"><a class=""><span class="i">◧</span>概览</a><a class=""><span class="i">⌖</span>搜索</a><a class=""><span class="i">◔</span>流量</a><a class=""><span class="i">◈</span>产品</a><a class=""><span class="i">⌕</span>关键词</a><a class=""><span class="i">✚</span>体检<span class="c warn">P1 1</span></a><a class=""><span class="i">☑</span>任务<span class="c">2</span></a><a class=""><span class="i">▤</span>报告</a><a class="on"><span class="i">⚙</span>站点设置</a></div>
+      <div class="grow"></div>
+      <div class="global"><div class="nav" style="padding:0"><a><span class="i">⧉</span>采集器<span class="c">0/200</span></a></div>
+        <div class="acct"><span class="av">A</span><span>allentatakai<small>free · 额度 11.61 / 200</small></span></div></div>
+    </aside>
+    <main class="main"><div class="content" style="gap:14px;padding:16px 20px">
+      <div class="panel"><h3>数据源</h3><div class="sub">绑定只在这里做；其他页面没绑时只放一个「去站点设置绑定」按钮</div>
+        <div class="src"><span class="k">Search Console</span><span class="mono">sc-domain:heartie.net · aallentatakai@gmail.com</span><span class="acts"><span class="btn">更换</span><span class="btn danger">解绑</span></span></div>
+        <div class="src"><span class="k">GA4</span><span class="mono">Heartie-Web · properties/563190022</span><span class="acts"><span class="btn">更换</span><span class="btn danger">解绑</span></span></div>
+        <div class="src"><span class="k">Bing</span><span class="mono">https://heartie.net/ · key …5590</span><span class="acts"><span class="btn">更换</span><span class="btn danger">解绑</span></span></div>
+        <div class="src"><span class="k">产品数据（MXDP）</span><span>Heartie · 版本 82ca1a4 <span class="mono" style="color:var(--text-3)">https://heartie.net/mxdp/v1</span></span><span class="acts"><span class="btn">更换</span><span class="btn danger">解绑</span></span></div>
+      </div>
+      <div class="panel"><h3>AI 编程助手</h3><div class="sub">本地 Claude Code / Codex 能否读取这个站点的数据（总开关在全局设置）</div>
+        <div class="src"><span class="k">允许读取</span><span><span class="toggle"></span></span><span></span></div>
+        <div class="src"><span class="k">关联代码仓库</span><span class="mono">~/code/my/github/heartalkai/heartiex</span><span class="acts"><span class="btn">选择文件夹</span><span class="btn">写 .sitemoment 到仓库</span></span></div>
+      </div>
+      <div class="panel"><h3>体检</h3><div class="src"><span class="k">每天体检</span><span class="mono">08:00 · 最多 300 页</span><span class="acts"><span class="btn">立即体检</span></span></div></div>
+      <div class="panel" style="border-color:#4a2626"><h3 class="st-bad">危险操作</h3><div class="src"><span class="k">删除这个站点</span><span style="color:var(--text-3)">删除本机上这个站点的全部同步数据、关键词、会话、体检、任务和报告（标签也会关闭）</span><span class="acts"><span class="btn danger">删除站点…</span></span></div></div>
+    </div></main>
+  </div>
+  <div class="status"><span>● 已同步 01:35</span><span class="grow"></span><span>vdev</span></div>
+</div>
+
+<div class="frame-title"><b>⑤ 全局设置（标题栏 ⚙）</b><span>覆盖整个窗口（标签栏之下），「完成」或 Esc 回到原来的标签和页面</span></div>
+<div class="win">
+  <div class="tb withtabs"><div class="dots"><i></i><i></i><i></i></div><div class="tabs"><span class="tab on"><span class="tf" style="background:#0f3640;color:#5fd0e2">H</span>heartie.net<span class="x">×</span></span><span class="tab"><span class="tf" style="background:#2a2a3a;color:#c9c9e8">K</span>kition.ai<span class="x">×</span></span><span class="tab"><span class="tf">▦</span>全部站点<span class="x">×</span></span><span class="tab add">＋</span></div><div class="right"><span class="tbtn">🔔 <span class="badge">2</span></span><span class="tbtn on">⚙ 设置</span><span class="tbtn">Agent ◨</span></div></div>
+  <div class="sethead"><b>设置</b><span style="color:var(--text-3)">对所有站点生效</span><span class="grow"></span><span class="btn primary">完成</span></div>
+  <div class="settings">
+    <nav class="setnav"><a>账号</a><a class="on">数据源账号</a><a>站点</a><a>AI 模型</a><a>AI 编程助手</a><a>同步</a><a>通知</a><a>网络</a><a>软件更新</a><a>隐私与数据</a></nav>
+    <div class="setmain">
+      <div class="panel"><h3>Google 账号</h3><div class="sub">只管账号；绑定到哪个站点在各站点的「站点设置」里选</div>
+        <div class="src"><span class="k">已连接</span><span><span class="mono">aallentatakai@gmail.com</span> · 被 2 个站点使用：heartie.net、kition.ai</span><span class="acts"><span class="btn danger">断开…</span></span></div>
+        <div class="src"><span class="k"></span><span></span><span class="acts"><span class="btn">＋ 连接 Google 账号</span></span></div></div>
+      <div class="panel"><h3>Bing Webmaster</h3>
+        <div class="src"><span class="k">已添加</span><span><span class="mono">key …5590</span> · 被 1 个站点使用：heartie.net</span><span class="acts"><span class="btn danger">删除…</span></span></div>
+        <div class="src"><span class="k"></span><span class="mono" style="color:var(--text-3)">粘贴 Bing Webmaster API key</span><span class="acts"><span class="btn">添加</span></span></div></div>
+      <p class="empty">其他分类：账号（SiteMoment 登录、套餐、额度）· 站点（添加、删除、排序）· AI 模型 · AI 编程助手（总开关、写操作开关、安装命令、调用记录）· 同步（暂停、进度表）· 通知 · 网络代理 · 软件更新 · 隐私与数据。</p>
+    </div>
+  </div>
+  <div class="status"><span>● 已同步 01:35</span><span class="grow"></span><span>vdev</span></div>
+</div>
+</body>
+</html>

@@ -21,6 +21,7 @@ var Playbooks = map[string]string{
 	"cannibalization": "页面自相竞争：怎么定主页面、怎么改",
 	"indexing":        "收录：sitemap、noindex、分批推送",
 	"backlinks":       "外链：判断与渠道",
+	"product":         "产品数据怎么看：版本错误、接口、AI 调用，再和流量连起来看转化",
 }
 
 func playbookIndex() string {
@@ -56,15 +57,32 @@ type siteContext struct {
 	GSC, GA, Bing          bool   // bound
 	GSCDay, GADay, BingDay string // newest synced day ("" when none)
 	Keywords               int
+	// MXDP: the site has a product data source; Product is its manifest
+	// snapshot (zero before the first sync) and ProductDay the newest day
+	// of its product data ("" when none).
+	MXDP       bool
+	Product    productContext
+	ProductDay string
+}
+
+// productContext is what the prompt says about the site's product.
+type productContext struct {
+	Name, Release, Repository, SourceRoot string
 }
 
 // promptInput is everything the system prompt depends on.
 type promptInput struct {
-	Now      time.Time
-	Site     siteContext
-	Mode     string
-	Paid     bool // paid tools are offered this turn
-	SignedIn bool
+	Now  time.Time
+	Site siteContext
+	// Sites are every local site, for a session without a site; Others the
+	// hosts of the other local sites, for a session with one.
+	Sites  []siteContext
+	Others []string
+	// Portfolio: the 全部站点 tool is offered.
+	Portfolio bool
+	Mode      string
+	Paid      bool // paid tools are offered this turn
+	SignedIn  bool
 }
 
 func sourceText(name string, bound bool, day string) string {
@@ -118,8 +136,15 @@ func systemPrompt(in promptInput) string {
 	if s := in.Site; s.Host != "" {
 		fmt.Fprintf(&sb, "- 本会话的站点：%s（%s；%s；%s；关键词工作台 %d 个词）\n", s.Host,
 			sourceText("GSC", s.GSC, s.GSCDay), sourceText("GA4", s.GA, s.GADay), sourceText("Bing", s.Bing, s.BingDay), s.Keywords)
+		if s.MXDP {
+			sb.WriteString(productText(s.Product, s.ProductDay))
+		}
+		if len(in.Others) > 0 {
+			fmt.Fprintf(&sb, "- 本机还有其他站点（%s）：本机数据工具带上参数 site（域名）就能查它们的数据%s。\n", strings.Join(in.Others, "、"),
+				map[bool]string{true: "；要并排比较所有站点用「全部站点」", false: ""}[in.Portfolio])
+		}
 	} else {
-		sb.WriteString("- 本会话没有选站点：本机数据工具不可用，需要时请用户先在左侧选一个站点。\n")
+		sb.WriteString(allSitesText(in.Sites, in.Portfolio))
 	}
 	fmt.Fprintf(&sb, "- 花钱模式：%s\n", modeText[in.Mode])
 	switch {
@@ -132,6 +157,74 @@ func systemPrompt(in promptInput) string {
 	}
 	sb.WriteString("\n## 手册\n用「查阅手册」读：" + playbookIndex() + "\n")
 	return sb.String()
+}
+
+// allSitesText is the prompt's part about the local sites for a session
+// without a site: each site with its bound sources and their newest days,
+// and how to work across them.
+func allSitesText(sites []siteContext, portfolio bool) string {
+	if len(sites) == 0 {
+		return "- 本会话没有选站点，本机也还没有添加站点：本机数据工具不可用，需要时请用户先在左侧添加站点。\n"
+	}
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "- 本会话没有选站点，用来跨站点分析。本机的站点（%d 个）：\n", len(sites))
+	mxdp := false
+	for _, s := range sites {
+		var parts []string
+		for _, src := range []struct {
+			name  string
+			bound bool
+			day   string
+		}{{"GSC", s.GSC, s.GSCDay}, {"GA4", s.GA, s.GADay}, {"Bing", s.Bing, s.BingDay}, {"产品数据", s.MXDP, s.ProductDay}} {
+			if src.bound {
+				parts = append(parts, sourceText(src.name, true, src.day))
+			}
+		}
+		if len(parts) == 0 {
+			parts = []string{"没有绑定数据源"}
+		}
+		mxdp = mxdp || s.MXDP
+		fmt.Fprintf(&sb, "  - %s：%s\n", s.Host, strings.Join(parts, "；"))
+	}
+	if portfolio {
+		sb.WriteString("- 先用「全部站点」看所有站点并排的数字（每个数据源所有站点截止到同一天，落后超过 3 天的站点单独标出），找出要先看的站点；")
+	} else {
+		sb.WriteString("- ")
+	}
+	sb.WriteString("再给本机数据工具（「GSC 数据」「GA4 数据」「Bing 数据」「关键词」「体检报告」「站点页面」「任务列表」「创建任务」等）带上参数 site（上面的域名）深入单个站点；不带 site 时它们没有站点可查。" +
+		"比较站点时写明每个数字是哪个站点、哪个来源、到哪天。\n")
+	if mxdp {
+		sb.WriteString("- 产品数据（MXDP）：绑定了产品数据的站点用「产品概览」「产品事件」「产品错误」「产品接口」「产品 AI 调用」查（带 site；免费，除了实时读取错误样本都是本机数据），怎么看见手册 product。" +
+			"产品数据里的用户只有产品内部编号：不要猜测、拼凑或向用户索取某个人的身份，结论只用汇总数字。\n")
+	}
+	return sb.String()
+}
+
+// productText is the prompt line about a site's product data (MXDP).
+func productText(p productContext, day string) string {
+	var parts []string
+	if p.Name != "" {
+		parts = append(parts, "产品「"+p.Name+"」")
+	}
+	if p.Release != "" {
+		parts = append(parts, "当前版本 "+p.Release)
+	}
+	if p.Repository != "" {
+		repo := "代码仓库 " + p.Repository
+		if p.SourceRoot != "" {
+			repo += "（源码目录 " + p.SourceRoot + "，错误位置相对这个目录）"
+		}
+		parts = append(parts, repo)
+	} else if p.SourceRoot != "" {
+		parts = append(parts, "源码目录 "+p.SourceRoot)
+	}
+	if day != "" {
+		parts = append(parts, "本机数据到 "+day)
+	} else {
+		parts = append(parts, "还没有同步完的数据")
+	}
+	return "- 产品数据（MXDP）：" + strings.Join(parts, "；") + "。用「产品概览」「产品事件」「产品错误」「产品接口」「产品 AI 调用」查（免费；除了实时读取错误样本，都是本机数据），" +
+		"怎么看见手册 product。产品数据里的用户只有产品内部编号：不要猜测、拼凑或向用户索取某个人的身份，结论只用汇总数字。\n"
 }
 
 func unixDate(ts int64) string {

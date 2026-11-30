@@ -20,6 +20,8 @@ type Site struct {
 	GAProperty    string `json:"gaProperty"` // "properties/123"
 	BingAccount   string `json:"bingAccount"`
 	BingSite      string `json:"bingSite"` // the site URL as Bing Webmaster lists it
+	MXDPBase      string `json:"mxdpBase"` // MXDP API base (".../mxdp/v1"); the token is in the keychain
+	RepoPath      string `json:"repoPath"`
 	CreatedAt     int64  `json:"createdAt"`
 }
 
@@ -55,11 +57,11 @@ func NormalizeHost(raw string) (string, error) {
 	return h, nil
 }
 
-const siteCols = "id, host, name, google_account, gsc_property, ga_account, ga_property, bing_account, bing_site, created_at"
+const siteCols = "id, host, name, google_account, gsc_property, ga_account, ga_property, bing_account, bing_site, mxdp_base, repo_path, created_at"
 
 func scanSite(row interface{ Scan(...any) error }) (Site, error) {
 	var s Site
-	err := row.Scan(&s.ID, &s.Host, &s.Name, &s.GoogleAccount, &s.GSCProperty, &s.GAAccount, &s.GAProperty, &s.BingAccount, &s.BingSite, &s.CreatedAt)
+	err := row.Scan(&s.ID, &s.Host, &s.Name, &s.GoogleAccount, &s.GSCProperty, &s.GAAccount, &s.GAProperty, &s.BingAccount, &s.BingSite, &s.MXDPBase, &s.RepoPath, &s.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, ErrNotFound
 	}
@@ -110,14 +112,7 @@ func (s *Store) DeleteSite(ctx context.Context, id int64) error {
 
 // BindGSC sets which Google account and Search Console property feed the site.
 func (s *Store) BindGSC(ctx context.Context, id int64, account, property string) error {
-	res, err := s.db.ExecContext(ctx, "UPDATE sites SET google_account = ?, gsc_property = ? WHERE id = ?", account, property, id)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return s.rebind(ctx, id, "google_account", "gsc_property", account, property, "gsc", "DELETE FROM gsc_facts WHERE site_id = ?")
 }
 
 // UpsertConnection records an authorized account.
@@ -152,7 +147,8 @@ func (s *Store) DeleteConnection(ctx context.Context, kind, account string) erro
 }
 
 // rebind points a site's source at account and target (accountCol and
-// targetCol are trusted column names). When target changes, the source's
+// targetCol are trusted column names; accountCol "" for a source without
+// an account column). When target changes, the source's
 // local data (purge statements, each taking the site id) and its sync
 // ledger are deleted, so two properties never mix.
 func (s *Store) rebind(ctx context.Context, id int64, accountCol, targetCol, account, target, source string, purge ...string) error {
@@ -165,7 +161,12 @@ func (s *Store) rebind(ctx context.Context, id int64, accountCol, targetCol, acc
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE sites SET "+accountCol+" = ?, "+targetCol+" = ? WHERE id = ?", account, target, id); err != nil {
+		if accountCol == "" {
+			_, err = tx.ExecContext(ctx, "UPDATE sites SET "+targetCol+" = ? WHERE id = ?", target, id)
+		} else {
+			_, err = tx.ExecContext(ctx, "UPDATE sites SET "+accountCol+" = ?, "+targetCol+" = ? WHERE id = ?", account, target, id)
+		}
+		if err != nil {
 			return err
 		}
 		if old == target {

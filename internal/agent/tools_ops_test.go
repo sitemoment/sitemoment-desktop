@@ -121,7 +121,7 @@ func TestOpsToolsNeedASite(t *testing.T) {
 		return out
 	}
 	if n := names(&Env{Deps: a.Deps}); n["create_task"] || n["health_report"] {
-		t.Fatal("task tools offered without a site")
+		t.Fatal("task tools offered without any site")
 	}
 	if n := names(&Env{Deps: a.Deps, Site: store.Site{ID: 1, Host: "example.com"}}); !n["create_task"] || !n["list_tasks"] || !n["site_pages"] || !n["health_report"] {
 		t.Fatalf("tools with a site = %v", n)

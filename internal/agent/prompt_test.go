@@ -28,6 +28,42 @@ func TestSystemPrompt(t *testing.T) {
 	}
 }
 
+func TestSystemPromptProductData(t *testing.T) {
+	now := time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)
+	base := siteContext{Host: "example.com", GSC: true, GSCDay: "2026-11-08"}
+	if p := systemPrompt(promptInput{Now: now, Mode: ModeFreeOnly, Site: base}); strings.Contains(p, "产品数据（MXDP）") || strings.Contains(p, "「产品概览」") {
+		t.Error("product data in the prompt of a site without MXDP")
+	}
+	with := base
+	with.MXDP, with.ProductDay = true, "2026-11-08"
+	with.Product = productContext{Name: "Demo", Release: "r2", Repository: "github.com/acme/snap", SourceRoot: "server"}
+	p := systemPrompt(promptInput{Now: now, Mode: ModeFreeOnly, Site: with})
+	for _, want := range []string{"产品数据（MXDP）：产品「Demo」；当前版本 r2；代码仓库 github.com/acme/snap（源码目录 server，", "本机数据到 2026-11-08", "「产品错误」", "手册 product", "产品内部编号"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt lacks %q", want)
+		}
+	}
+	pending := base
+	pending.MXDP = true
+	if p := systemPrompt(promptInput{Now: now, Mode: ModeFreeOnly, Site: pending}); !strings.Contains(p, "产品数据（MXDP）：还没有同步完的数据") {
+		t.Errorf("bound before the first sync: %s", p)
+	}
+}
+
+func TestSiteContextProductData(t *testing.T) {
+	env := productEnv(t)
+	a := New(env.Store, nil, &Deps{}, nil)
+	sc := a.siteContext(ctx, env.Site.ID)
+	if !sc.MXDP || sc.ProductDay != "2026-11-08" || sc.Product != (productContext{Name: "Demo", Release: "r2", Repository: "github.com/acme/snap", SourceRoot: "server"}) {
+		t.Fatalf("site context = %+v", sc)
+	}
+	other, err := env.Store.AddSite(ctx, "other.com", 1)
+	ok(t, err)
+	if sc := a.siteContext(ctx, other.ID); sc.MXDP || sc.ProductDay != "" || sc.Product != (productContext{}) {
+		t.Fatalf("unbound site context = %+v", sc)
+	}
+}
+
 func TestPlaybooksAreEmbedded(t *testing.T) {
 	for topic := range Playbooks {
 		text, err := readPlaybook(topic)
@@ -38,6 +74,9 @@ func TestPlaybooksAreEmbedded(t *testing.T) {
 	d, _ := readPlaybook("diagnosis")
 	if strings.Contains(d, "站点报告") || !strings.Contains(d, "GSC 数据 + 站点体检") {
 		t.Errorf("diagnosis playbook not adapted: %q", d)
+	}
+	if p, _ := readPlaybook("product"); !strings.Contains(p, "当前版本") || !strings.Contains(p, "5xx") || !strings.Contains(p, "重试") || !strings.Contains(p, "GA4") {
+		t.Errorf("product playbook = %q", p)
 	}
 	if _, err := readPlaybook("../agent"); err == nil {
 		t.Error("read outside the playbooks")

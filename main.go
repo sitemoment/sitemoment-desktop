@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"time"
 	_ "time/tzdata" // Windows may lack a zoneinfo database; gscsync needs America/Los_Angeles
@@ -20,10 +21,12 @@ import (
 	"github.com/sitemoment/sitemoment-desktop/internal/bingsync"
 	"github.com/sitemoment/sitemoment-desktop/internal/cloud"
 	"github.com/sitemoment/sitemoment-desktop/internal/collect"
+	"github.com/sitemoment/sitemoment-desktop/internal/devbridge"
 	"github.com/sitemoment/sitemoment-desktop/internal/gasync"
 	"github.com/sitemoment/sitemoment-desktop/internal/google"
 	"github.com/sitemoment/sitemoment-desktop/internal/gscsync"
 	"github.com/sitemoment/sitemoment-desktop/internal/health"
+	"github.com/sitemoment/sitemoment-desktop/internal/mxdpsync"
 	"github.com/sitemoment/sitemoment-desktop/internal/netproxy"
 	"github.com/sitemoment/sitemoment-desktop/internal/paths"
 	"github.com/sitemoment/sitemoment-desktop/internal/rank"
@@ -80,6 +83,13 @@ func googleSerpCacheHours(data json.RawMessage) int {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		log.SetOutput(os.Stderr)
+		if err := devbridge.Run(context.Background(), devbridge.Options{GoogleClientID: googleClientID, GoogleClientSecret: googleClientSecret}); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	dir, err := paths.DataDir()
 	if err != nil {
 		log.Fatal(err)
@@ -139,6 +149,7 @@ func main() {
 	bingc := &bing.Client{HTTP: httpc}
 	tokens := &app.GoogleTokens{OAuth: oauth, Secrets: secrets, Config: googleConfig}
 	bingKeys := &app.BingKeys{Secrets: secrets}
+	mxdpTokens := &app.MXDPTokens{Secrets: secrets}
 
 	var wapp *application.App
 	open := func(u string) error { return wapp.Browser.OpenURL(u) }
@@ -178,11 +189,14 @@ func main() {
 	// first place when several sites share an account or key.
 	googleLimiter := &ratelimit.Limiter{Max: 4, Rate: 120, Period: time.Minute}
 	bingLimiter := &ratelimit.Limiter{Rate: 30, Period: time.Minute}
+	// mxdpLimiter paces product data (MXDP) requests per API host.
+	mxdpLimiter := &ratelimit.Limiter{Rate: 60, Period: time.Minute}
 	syncSvc := &app.SyncService{
 		Sources: []app.Source{
 			app.GSCSource{Syncer: &gscsync.Syncer{Store: st, Tokens: tokens, GSC: gsc, Progress: progress, Limiter: googleLimiter}},
 			app.GASource{Syncer: &gasync.Syncer{Store: st, Tokens: tokens, GA: ga, Progress: progress, Limiter: googleLimiter}},
 			app.BingSource{Syncer: &bingsync.Syncer{Store: st, Keys: bingKeys, Bing: bingc, Limiter: bingLimiter}},
+			app.MXDPSource{Syncer: &mxdpsync.Syncer{Store: st, Tokens: mxdpTokens, HTTP: httpc, Limiter: mxdpLimiter}},
 		},
 		Store: st, Emit: emit, Ctx: ctx,
 	}
@@ -217,6 +231,8 @@ func main() {
 	}
 	windows := &webview.Windows{Browser: browser}
 	browser.New = windows.New
+	portfolio := &app.PortfolioService{Store: st, Sync: syncSvc}
+	productSvc := &app.ProductService{Store: st, Secrets: secrets, HTTP: httpc, Limiter: mxdpLimiter, Sync: syncSvc.SyncNow}
 	ag := agent.New(st, models.Current, &agent.Deps{
 		Fetcher:    fetcher,
 		PSI:        webdata.NewPSI(webdata.DefaultPSIURL, "", webdata.WithProxy(proxy.Proxy)),
@@ -225,18 +241,32 @@ func main() {
 		Collectors: &app.CollectorTools{Catalog: catalog, Runner: runner},
 		Cloud:      cl,
 		Tasks:      ops,
+		Product:    app.AgentProduct{Service: productSvc},
+		Portfolio:  app.AgentPortfolio{Service: portfolio},
 	}, emit)
 
 	wapp = application.New(application.Options{
 		Name: "SiteMoment",
 		Services: []application.Service{
+			application.NewService(&devbridge.Service{Store: st, ChooseDir: func() (string, error) {
+				d := wapp.Dialog.OpenFile().CanChooseFiles(false).CanChooseDirectories(true)
+				if w := mainWin.Load(); w != nil {
+					d.AttachToWindow(w)
+				}
+				return d.PromptForSingleSelection()
+			}}),
 			application.NewService(&app.AccountService{Cloud: cl, Open: open}),
 			application.NewService(&app.GoogleService{OAuth: oauth, GSC: gsc, GA: ga, Tokens: tokens, Store: st, Secrets: secrets, Open: open, Emit: dispatch, Config: googleConfig}),
 			application.NewService(&app.BingService{Bing: bingc, Store: st, Secrets: secrets}),
-			application.NewService(&app.SiteService{Store: st, Sync: syncSvc.SyncNow}),
+			application.NewService(&app.SiteService{Store: st, Secrets: secrets, Sync: syncSvc.SyncNow}),
+			application.NewService(productSvc),
 			application.NewService(syncSvc),
 			application.NewService(&app.OverviewService{Store: st}),
+			application.NewService(&app.TrafficService{Store: st}),
+			application.NewService(&app.SearchService{Store: st}),
+			application.NewService(portfolio),
 			application.NewService(&app.KeywordService{Store: st, Cloud: cl, Bing: bingc, BingKeys: bingKeys}),
+			application.NewService(&app.UIService{Store: st}),
 			application.NewService(&app.InfoService{Version: version, DataDir: dir, DBPath: dbPath}),
 			application.NewService(&app.ModelService{Models: models}),
 			application.NewService(&app.AgentService{Agent: ag, Store: st}),
@@ -264,6 +294,32 @@ func main() {
 		Mac:              application.MacWindow{TitleBar: application.MacTitleBarHiddenInset, InvisibleTitleBarHeight: 34},
 	})
 	mainWin.Store(win)
+	// The macOS default File menu closes the window on Cmd+W. Route that
+	// native accelerator to the main tab; collector windows keep native Close.
+	if runtime.GOOS == "darwin" {
+		menu := application.NewMenu()
+		menu.AddRole(application.AppMenu)
+		file := menu.AddSubmenu("文件")
+		file.Add("打开站点").SetAccelerator("CmdOrCtrl+t").OnClick(func(*application.Context) {
+			if current := wapp.Window.Current(); current != nil && current.ID() == win.ID() {
+				dispatch("ui:shortcut", "open")
+			}
+		})
+		file.Add("关闭标签").SetAccelerator("CmdOrCtrl+w").OnClick(func(*application.Context) {
+			if current := wapp.Window.Current(); current != nil {
+				if current.ID() == win.ID() {
+					dispatch("ui:shortcut", "close")
+				} else {
+					current.Close()
+				}
+			}
+		})
+		for _, role := range []application.Role{application.EditMenu, application.ViewMenu, application.WindowMenu, application.HelpMenu} {
+			menu.AddRole(role)
+		}
+		wapp.Menu.Set(menu)
+	}
+
 	// Hidden collector windows would keep the app running after the main
 	// window closes.
 	win.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) { wapp.Quit() })
@@ -275,7 +331,8 @@ func main() {
 	go app.RunBackfillLoop(ctx, syncSvc)
 	go updates.Run(ctx, updateSvc, 30*time.Second, time.Hour)
 	// Daily health checks at 08:00 (missed ones as soon as the app is open),
-	// task checks after them and a weekly report per site.
+	// task checks after them and a weekly report per site; old product
+	// data is pruned once a day.
 	go app.RunOpsLoop(ctx, ops, 10*time.Minute)
 
 	if err := wapp.Run(); err != nil {

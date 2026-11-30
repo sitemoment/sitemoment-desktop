@@ -42,24 +42,14 @@ func (o *OverviewService) Get(ctx context.Context, siteID int64, days int) (Over
 	if ov.Tiles, err = o.tiles(ctx, site, days); err != nil {
 		return ov, err
 	}
-	latest, err := o.Store.LatestDay(ctx, siteID, "gsc", "date")
-	if err != nil || latest == "" {
+	w, err := gscWindow(ctx, o.Store, siteID, days)
+	if err != nil || !w.HasData() {
 		return ov, err
 	}
-	to, err := time.Parse(store.DayLayout, latest)
-	if err != nil {
-		return ov, err
-	}
-	from := to.AddDate(0, 0, -(days - 1))
-	prevTo := from.AddDate(0, 0, -1)
-	prevFrom := prevTo.AddDate(0, 0, -(days - 1))
-	f := func(t time.Time) string { return t.Format(store.DayLayout) }
-	ov.Synced, ov.From, ov.To, ov.PrevFrom, ov.PrevTo = true, f(from), f(to), f(prevFrom), f(prevTo)
+	from, to, prevFrom, prevTo := w.bounds()
+	ov.Synced, ov.From, ov.To, ov.PrevFrom, ov.PrevTo = true, w.From, w.To, w.PrevFrom, w.PrevTo
 
-	if ov.Current, err = o.Store.GSCTotals(ctx, siteID, ov.From, ov.To); err != nil {
-		return ov, err
-	}
-	if ov.Previous, err = o.Store.GSCTotals(ctx, siteID, ov.PrevFrom, ov.PrevTo); err != nil {
+	if ov.Current, ov.Previous, err = gscTotals(ctx, o.Store, siteID, w); err != nil {
 		return ov, err
 	}
 	daily, err := o.Store.GSCDaily(ctx, siteID, ov.From, ov.To)
@@ -74,6 +64,26 @@ func (o *OverviewService) Get(ctx context.Context, siteID int64, days int) (Over
 	ov.PrevDaily = fillDays(prevFrom, prevTo, prevDaily)
 	ov.Queries, err = o.Store.TopQueries(ctx, siteID, ov.From, ov.To, ov.PrevFrom, ov.PrevTo, 20)
 	return ov, err
+}
+
+// gscWindow is the Search Console window for days (7, 28 or 90): the last
+// days days ending at the newest synced day of the date slice, against the
+// days before. No days when the site has no Search Console data.
+func gscWindow(ctx context.Context, st *store.Store, siteID int64, days int) (ProductWindow, error) {
+	latest, err := st.LatestDay(ctx, siteID, "gsc", "date")
+	if err != nil || latest == "" {
+		return ProductWindow{Days: normDays(days)}, err
+	}
+	return dayWindow(latest, days)
+}
+
+// gscTotals sums Search Console over the window and the period before.
+func gscTotals(ctx context.Context, st *store.Store, siteID int64, w ProductWindow) (cur, prev store.Totals, err error) {
+	if cur, err = st.GSCTotals(ctx, siteID, w.From, w.To); err != nil {
+		return cur, prev, err
+	}
+	prev, err = st.GSCTotals(ctx, siteID, w.PrevFrom, w.PrevTo)
+	return cur, prev, err
 }
 
 // fillDays returns exactly one DayPoint per day in [from, to], in ascending
@@ -99,36 +109,56 @@ func fillDays(from, to time.Time, pts []store.DayPoint) []store.DayPoint {
 	return out
 }
 
-// Tile is a GA4 or Bing KPI: one metric over the source's own newest `days`
-// days, against the period before, with one value per day.
+// Tile is a GA4, Bing or product data (MXDP) KPI: one metric over the
+// source's own newest `days` days, against the period before, with one
+// value per day.
 type Tile struct {
-	Source   string    `json:"source"` // "ga" | "bing"
+	Source string `json:"source"` // "ga" | "bing" | "mxdp"
+	// Metric names what the tile counts: "sessions", "bingClicks",
+	// "newUsers", "activeUsers", "errors" or "rate5xx".
+	Metric   string    `json:"metric"`
 	Label    string    `json:"label"`
 	From     string    `json:"from"`
 	To       string    `json:"to"`
 	Current  float64   `json:"current"`
 	Previous float64   `json:"previous"`
 	Daily    []float64 `json:"daily"`
+	// Unit is "" for a count and "pct" for a ratio (0–1).
+	Unit string `json:"unit,omitempty"`
+	// LowerBetter marks metrics where a drop is good (errors, 5xx).
+	LowerBetter bool `json:"lowerBetter,omitempty"`
+	// NoPrevious means there is nothing to compare with (Previous is 0):
+	// the period before has no data, or the metric has no comparable
+	// earlier value (errors of the current release).
+	NoPrevious bool `json:"noPrevious,omitempty"`
 }
 
 type tileSource struct {
-	bound                bool
-	source, slice, label string
-	total                func(from, to string) (float64, error)
-	daily                func(from, to string) ([]store.DayValue, error)
+	bound                        bool
+	source, slice, metric, label string
+	total                        func(from, to string) (float64, error)
+	daily                        func(from, to string) ([]store.DayValue, error)
 }
 
-// tiles builds a Tile for every bound source that has data.
+// tiles builds a Tile for every bound source that has data, then the
+// product data tiles (mxdpTiles), each over its source's own newest days.
 func (o *OverviewService) tiles(ctx context.Context, site store.Site, days int) ([]Tile, error) {
+	return o.tilesEnding(ctx, site, days, nil)
+}
+
+// tilesEnding is tiles with the window of a source in ends (by source:
+// "ga", "bing", "mxdp") ending at that day instead of the source's newest
+// day; the 全部站点 page uses it to give every site the same end day.
+func (o *OverviewService) tilesEnding(ctx context.Context, site store.Site, days int, ends map[string]string) ([]Tile, error) {
 	out := []Tile{}
 	for _, s := range []tileSource{
-		{site.GAProperty != "", "ga", "date", "会话",
+		{site.GAProperty != "", "ga", "date", "sessions", "会话",
 			func(from, to string) (float64, error) {
 				t, err := o.Store.GATotals(ctx, site.ID, from, to)
 				return t.Sessions, err
 			},
 			func(from, to string) ([]store.DayValue, error) { return o.Store.GADaily(ctx, site.ID, from, to) }},
-		{site.BingSite != "", "bing", "traffic", "Bing 点击",
+		{site.BingSite != "", "bing", "traffic", "bingClicks", "Bing 点击",
 			func(from, to string) (float64, error) {
 				t, err := o.Store.BingTotals(ctx, site.ID, from, to)
 				return t.Clicks, err
@@ -145,29 +175,33 @@ func (o *OverviewService) tiles(ctx context.Context, site store.Site, days int) 
 		if latest == "" {
 			continue
 		}
-		to, err := time.Parse(store.DayLayout, latest)
+		w, err := dayWindow(latest, days)
 		if err != nil {
 			return nil, err
 		}
-		from := to.AddDate(0, 0, -(days - 1))
-		prevTo := from.AddDate(0, 0, -1)
-		prevFrom := prevTo.AddDate(0, 0, -(days - 1))
-		f := func(t time.Time) string { return t.Format(store.DayLayout) }
-		tile := Tile{Source: s.source, Label: s.label, From: f(from), To: f(to)}
-		if tile.Current, err = s.total(f(from), f(to)); err != nil {
+		if w, err = atEnd(w, ends[s.source]); err != nil {
 			return nil, err
 		}
-		if tile.Previous, err = s.total(f(prevFrom), f(prevTo)); err != nil {
+		from, to, _, _ := w.bounds()
+		tile := Tile{Source: s.source, Metric: s.metric, Label: s.label, From: w.From, To: w.To}
+		if tile.Current, err = s.total(w.From, w.To); err != nil {
 			return nil, err
 		}
-		pts, err := s.daily(f(from), f(to))
+		if tile.Previous, err = s.total(w.PrevFrom, w.PrevTo); err != nil {
+			return nil, err
+		}
+		pts, err := s.daily(w.From, w.To)
 		if err != nil {
 			return nil, err
 		}
 		tile.Daily = fillValues(from, to, pts)
 		out = append(out, tile)
 	}
-	return out, nil
+	product, err := mxdpTiles(ctx, o.Store, site, days, ends["mxdp"])
+	if err != nil {
+		return nil, err
+	}
+	return append(out, product...), nil
 }
 
 // fillValues is one value per day in [from, to], 0 where pts has none.

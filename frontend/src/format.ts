@@ -1,4 +1,6 @@
-import type { BingSite, GAProperty, KeywordKind, Metric, Outcome, Property, RunView, SliceProgress, SourceProgress, SyncProgress, SyncStatus, TaskStatus } from "./types";
+import type {
+  BingSite, GAProperty, KeywordKind, Metric, Outcome, Property, RunView, SliceProgress, SourceProgress, SyncProgress, SyncStatus, TaskStatus, Tile,
+} from "./types";
 
 export const fmtInt = (n: number) => Math.round(n).toLocaleString("en-US");
 
@@ -51,7 +53,7 @@ export function syncStatusLabel(status: SyncStatus | undefined, paused: boolean,
     case "stopped":
       return "已停止同步";
     case "done":
-      return `● 已同步 ${fmtTime(status.at)}`;
+      return status.remaining ? `本轮完成，历史回填中${status.nextBackfillAt ? ` · 下次 ${fmtTime(status.nextBackfillAt)}` : ""}` : `● 全部完成 ${fmtTime(status.at)}`;
     default:
       return "未同步";
   }
@@ -79,7 +81,9 @@ export function nextBackfillText(src: SourceProgress): string {
   return src.state === "回填中" && src.nextBackfillAt ? fmtTime(src.nextBackfillAt) : "—";
 }
 
-export type Delta = { text: string; up: boolean } | null;
+/** A period-over-period change: up is its direction (the arrow), good
+ * (when set) whether that is good news (the colour; defaults to up). */
+export type Delta = { text: string; up: boolean; good?: boolean } | null;
 
 /** Relative change of a metric where higher is better. */
 export function change(cur: number, prev: number): Delta {
@@ -116,12 +120,11 @@ export function guessProperty(props: Property[], host: string): string {
   const bare = host.replace(/^www\./, "");
   const want = [`sc-domain:${host}`, `sc-domain:${bare}`, `https://${host}/`, `http://${host}/`];
   for (const w of want) if (props.some((p) => p.siteUrl === w)) return w;
-  const loose = props.find((p) => p.siteUrl.includes(bare));
-  return loose?.siteUrl ?? props[0]?.siteUrl ?? "";
+  return "";
 }
 
-/** Credits with thousands separators and at most one decimal: 3000 → "3,000", 0.5 → "0.5". */
-export const fmtCredits = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 1 });
+/** Credits with thousands separators and at most two decimals, including small model charges. */
+export const fmtCredits = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 
 export const kindLabel: Record<KeywordKind, string> = { target: "目标词", found: "意外流量", scene: "场景词" };
 
@@ -140,10 +143,10 @@ export function kdClass(kd: number | null): string {
 
 const bareHost = (h: string) => h.replace(/^www\./, "").toLowerCase();
 
-/** The GA4 property whose name mentions host, else the first one. */
+/** The GA4 property whose name mentions host; otherwise leave selection empty. */
 export function guessGAProperty(props: GAProperty[], host: string): string {
   const bare = bareHost(host);
-  return (props.find((p) => p.displayName.toLowerCase().includes(bare)) ?? props[0])?.property ?? "";
+  return props.find((p) => p.displayName.toLowerCase().split(/[^a-z0-9.-]+/).some((word) => bareHost(word) === bare))?.property ?? "";
 }
 
 /** The Bing site that is host (with or without www), else "". */
@@ -166,6 +169,13 @@ export function guessBingSite(sites: BingSite[], host: string): string {
 export function nextHumanRun(cur: RunView | null, run: RunView): RunView | null {
   if (run.status === "need_human") return run;
   return cur && cur.id === run.id ? null : cur;
+}
+
+/** Keep every waiting run; completing one run must not hide another. */
+export function humanQueue(queue: RunView[], run: RunView): RunView[] {
+  if (run.status !== "need_human") return queue.filter((r) => r.id !== run.id);
+  const index = queue.findIndex((r) => r.id === run.id);
+  return index < 0 ? [...queue, run] : queue.map((r) => r.id === run.id ? run : r);
 }
 
 /** Local date and time, e.g. "11-10 08:00". */
@@ -209,3 +219,56 @@ export function noticeTarget(ref: string): "tasks" | "reports" | "health" | null
   const kind = ref.split(":")[0];
   return kind === "task" ? "tasks" : kind === "report" ? "reports" : kind === "crawl" ? "health" : null;
 }
+
+/** The KPI tile's source tag. */
+export const tileSource = (t: Tile) => (t.source === "ga" ? "GA4" : t.source === "bing" ? "Bing" : "产品");
+
+/** A tile's value: a percentage for ratios, otherwise a compact count. */
+export const tileValue = (t: Tile) => (t.unit === "pct" ? fmtPct(t.current) : fmtCompact(t.current));
+
+/** A tile's change against the period before: relative for counts, in
+ * percentage points for ratios; for errors and 5xx a drop is good. */
+export function tileDelta(t: Tile): Delta {
+  let d: Delta;
+  if (t.unit === "pct") {
+    if (t.noPrevious) return null;
+    const pt = (t.current - t.previous) * 100;
+    d = { text: `${Math.abs(pt).toFixed(2)} pt`, up: pt >= 0 };
+  } else {
+    d = change(t.current, t.previous);
+  }
+  if (d && t.lowerBetter) d = { ...d, good: !d.up || t.current === t.previous };
+  return d;
+}
+
+/** A latency in milliseconds: "950 ms", "2.5 s", "1.2 min". */
+export function fmtMs(ms: number): string {
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  if (ms < 60000) return `${(ms / 1000).toFixed(1)} s`;
+  return `${(ms / 60000).toFixed(1)} min`;
+}
+
+/** An error's code location: "file:line", the file alone without a line, "—" without a file. */
+export function codeLocation(file: string, line: number): string {
+  if (!file) return "—";
+  return line > 0 ? `${file}:${line}` : file;
+}
+
+/** The location in the repository: source_root joined to the file ("server/internal/a.go:12"). */
+export function repoLocation(sourceRoot: string, file: string, line: number): string {
+  if (!file) return "—";
+  const root = sourceRoot.replace(/^\/+|\/+$/g, "");
+  return codeLocation(root && !file.startsWith("/") ? `${root}/${file}` : file, line);
+}
+
+/** MXDP token scopes in Chinese. */
+const scopeNames: Record<string, string> = { people: "用户和事件", ops: "错误、接口、AI" };
+export const scopesText = (scopes: string[]) => (scopes.length ? scopes.map((s) => scopeNames[s] ?? s).join(" · ") : "—");
+
+/** Whether shown data was fetched for another period (days) than the one
+ * selected now: it is dimmed while the new period loads, and dropped if that
+ * request fails, so old numbers never sit under the new label. */
+export const otherPeriod = (shownDays: number | undefined, days: number) => shownDays !== undefined && shownDays !== days;
+
+/** A count from a list the backend caps at limit rows: "50+" when the list is full. */
+export const cappedCount = (n: number, limit: number) => (n >= limit ? `${limit}+` : String(n));

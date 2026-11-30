@@ -55,7 +55,7 @@ func TestAgentServiceConversation(t *testing.T) {
 		{Content: "**结论**：先查数。"},
 	}}
 	s, _, siteID := agentService(t, m)
-	sess, err := s.Create(ctx, siteID)
+	sess, err := s.Create(ctx, siteID, agent.ModeConfirm)
 	if err != nil || sess.SpendMode != agent.ModeConfirm || sess.Status != store.AgentIdle {
 		t.Fatalf("create %+v %v", sess, err)
 	}
@@ -92,7 +92,7 @@ func TestAgentServiceConversation(t *testing.T) {
 func TestAgentServiceModeAndDelete(t *testing.T) {
 	m := &scriptModel{block: make(chan struct{})}
 	s, st, siteID := agentService(t, m)
-	sess, _ := s.Create(ctx, siteID)
+	sess, _ := s.Create(ctx, siteID, agent.ModeConfirm)
 	if _, err := s.SetMode(ctx, sess.ID, "spend_everything"); err == nil {
 		t.Fatal("accepted a bad mode")
 	}
@@ -100,9 +100,14 @@ func TestAgentServiceModeAndDelete(t *testing.T) {
 	if err != nil || v.SpendMode != agent.ModeAuto {
 		t.Fatalf("set mode %+v %v", v, err)
 	}
-	next, _ := s.Create(ctx, siteID)
-	if next.SpendMode != agent.ModeAuto {
-		t.Fatalf("new session mode %q, want the last chosen", next.SpendMode)
+	// A previous session (or legacy global preference) must never silently
+	// enable automatic spending for a new session.
+	if err := st.SetSetting(ctx, "agent.spendMode", agent.ModeAuto); err != nil {
+		t.Fatal(err)
+	}
+	next, _ := s.Create(ctx, siteID, agent.ModeConfirm)
+	if next.SpendMode != agent.ModeConfirm {
+		t.Fatalf("new session mode %q, want the explicitly chosen mode", next.SpendMode)
 	}
 
 	if err := s.Send(ctx, sess.ID, "x"); err != nil {
@@ -124,5 +129,20 @@ func TestAgentServiceModeAndDelete(t *testing.T) {
 	}
 	if _, err := st.AgentSession(ctx, sess.ID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("after delete: %v", err)
+	}
+}
+
+func TestAgentServiceCreateRequiresExplicitMode(t *testing.T) {
+	s, _, siteID := agentService(t, &scriptModel{})
+	for _, mode := range []string{agent.ModeConfirm, agent.ModeAuto, agent.ModeFreeOnly} {
+		sess, err := s.Create(ctx, siteID, mode)
+		if err != nil || sess.SpendMode != mode {
+			t.Fatalf("create %q: %+v %v", mode, sess, err)
+		}
+	}
+	for _, mode := range []string{"", "spend_everything"} {
+		if _, err := s.Create(ctx, siteID, mode); err == nil {
+			t.Fatalf("accepted invalid mode %q", mode)
+		}
 	}
 }

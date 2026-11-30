@@ -1,13 +1,16 @@
+import { Service as DevbridgeService } from "../bindings/github.com/sitemoment/sitemoment-desktop/internal/devbridge";
+import type { BridgeSettings, BridgeView } from "./devbridge";
 import { Browser, Clipboard, Events, type CancellablePromise } from "@wailsio/runtime";
 import {
-  AccountService, AgentService, BingService, CollectorService, GoogleService, HealthService, InfoService, KeywordService, ModelService, NoticeService,
-  OverviewService, ReportService, SiteService, SyncService, TaskService,
+  UIService, AccountService, AgentService, BingService, CollectorService, GoogleService, HealthService, InfoService, KeywordService, ModelService, NoticeService,
+  OverviewService, SearchService, PortfolioService, ProductService, ReportService, SiteService, SyncService, TaskService, TrafficService,
 } from "../bindings/github.com/sitemoment/sitemoment-desktop/internal/app";
 import type {
   Account, BingSite, CloudQuote, CollectorStats, CollectorView, Connection, FetchResult, GAProperty, HealthView, Info, KeywordKind, KeywordList,
-  ModelSettings, NoticeList, Overview, PageFilter, PageList, Property, Report, RunView, SessionView, Site, SiteHealth, SiteProgress, SpendMode,
-  SyncStatus, TaskView, Transcript,
+  ModelSettings, NoticeList, Overview, PageFilter, Portfolio, PageList, Property, Report, RunView, SessionView, Site, SiteHealth, SiteProgress, SpendMode,
+  SyncStatus, TaskView, GoogleSearchSummary, TrafficSummary, BingTrafficSummary, Transcript,
 } from "./types";
+import type { ProductAI, ProductErrorDetail, ProductErrors, ProductEvents, ProductInfo, ProductRequests, ProductSummary } from "./types";
 import { Service as UpdateService } from "../bindings/github.com/sitemoment/sitemoment-desktop/internal/updates";
 import type { UpdateStatus } from "./types";
 import { NetworkService, NotifyService } from "../bindings/github.com/sitemoment/sitemoment-desktop/internal/app";
@@ -34,6 +37,15 @@ export const signedOut: Account = {
 };
 
 export const api = {
+  uiSettings: () => call<Record<string, string>>(UIService.Load(["ui.tabs", "ui.activeTab", "ui.siteOrder"])),
+  saveUISettings: (values: Record<string, string>) => call<void>(UIService.Save(values)),
+ devbridge: () => call<BridgeView>(DevbridgeService.Get()),
+ saveDevbridge: (settings: BridgeSettings) => call<void>(DevbridgeService.Save(settings)),
+ associateDevbridgeRepo: (id: number) => call<string>(DevbridgeService.AssociateRepo(id)),
+ clearDevbridgeRepo: (id: number) => call<void>(DevbridgeService.ClearRepo(id)),
+ writeDevbridgeSite: (id: number) => call<string>(DevbridgeService.WriteSiteFile(id)),
+ exportDevbridgeSkill: (id: number) => call<string>(DevbridgeService.ExportSkill(id)),
+ testDevbridge: () => call<string>(DevbridgeService.Test()),
   account: () => call<Account>(AccountService.Get()),
   login: () => AccountService.Login() as Cancellable<Account>,
   logout: () => call<void>(AccountService.Logout()),
@@ -61,9 +73,26 @@ export const api = {
   setSyncPaused: (paused: boolean) => call<void>(SyncService.SetPaused(paused)),
   syncProgress: () => call<SiteProgress[]>(SyncService.Progress()),
   overview: (id: number, days: number) => call<Overview>(OverviewService.Get(id, days)),
+  googleSearch: (id: number, days: number) => call<GoogleSearchSummary>(SearchService.Google(id, days)),
+  trafficSummary: (id: number, days: number) => call<TrafficSummary>(TrafficService.Summary(id, days)),
+  bingTraffic: (id: number, days: number) => call<BingTrafficSummary>(TrafficService.Bing(id, days)),
+  portfolio: (days: number) => call<Portfolio>(PortfolioService.Get(days)),
+  // Product data (MXDP). The token goes to the keychain on the Go side and is never returned.
+  productInfo: (siteId: number) => call<ProductInfo>(ProductService.Info(siteId)),
+  connectProduct: (siteId: number, base: string, token: string) => call<ProductInfo>(ProductService.Connect(siteId, base, token)),
+  disconnectProduct: (siteId: number) => call<void>(ProductService.Disconnect(siteId)),
+  productSummary: (siteId: number, days: number) => call<ProductSummary>(ProductService.Summary(siteId, days)),
+  productEvents: (siteId: number, type: string, limit: number) => call<ProductEvents>(ProductService.Events(siteId, type, limit)),
+  productErrors: (siteId: number, days: number, allReleases: boolean) => call<ProductErrors>(ProductService.Errors(siteId, days, allReleases)),
+  productErrorDetail: (siteId: number, id: string) => call<ProductErrorDetail>(ProductService.ErrorDetail(siteId, id)),
+  productRequests: (siteId: number, days: number, orderBy: "5xx" | "p95") => call<ProductRequests>(ProductService.Requests(siteId, days, orderBy)),
+  productAI: (siteId: number, days: number) => call<ProductAI>(ProductService.AI(siteId, days)),
   keywords: (siteId: number, kind: "" | KeywordKind) => call<KeywordList>(KeywordService.List(siteId, kind)),
   addKeywords: (siteId: number, text: string, kind: KeywordKind) => call<number>(KeywordService.Add(siteId, text, kind)),
   updateKeyword: (id: number, kind: KeywordKind, notes: string) => call<void>(KeywordService.Update(id, kind, notes)),
+  setKeywordKind: (id: number, kind: KeywordKind) => call<void>(KeywordService.Kind(id, kind)),
+  hideKeyword: (id: number) => call<void>(KeywordService.Hide(id)),
+  saveKeywordNotes: (id: number, notes: string) => call<void>(KeywordService.Notes(id, notes)),
   removeKeyword: (id: number) => call<void>(KeywordService.Remove(id)),
   fetchBing: (siteId: number, ids: number[]) => call<FetchResult>(KeywordService.FetchBing(siteId, ids)),
   quoteCloud: (siteId: number, ids: number[]) => call<CloudQuote>(KeywordService.QuoteCloud(siteId, ids)),
@@ -78,7 +107,7 @@ export const api = {
   setNativeNotify: (on: boolean) => call<NotifySettings>(NotifyService.SetNative(on)),
   testNotify: () => call<void>(NotifyService.Test()),
   sessions: (siteId: number) => call<SessionView[]>(AgentService.Sessions(siteId)),
-  createSession: (siteId: number) => call<SessionView>(AgentService.Create(siteId)),
+  createSession: (siteId: number, mode: SpendMode) => call<SessionView>(AgentService.Create(siteId, mode)),
   deleteSession: (id: number) => call<void>(AgentService.Delete(id)),
   transcript: (id: number) => call<Transcript>(AgentService.Transcript(id)),
   send: (id: number, text: string) => call<void>(AgentService.Send(id, text)),
@@ -103,6 +132,7 @@ export const api = {
   revealRun: (runId: number) => call<void>(CollectorService.Reveal(runId)),
   collectorStats: () => call<CollectorStats>(CollectorService.Stats()),
   health: (siteId: number) => call<HealthView>(HealthService.Get(siteId)),
+  healthCheck: (siteId: number, crawlId: number) => call<HealthView>(HealthService.Check(siteId, crawlId)),
   runHealth: (siteId: number) => call<void>(HealthService.Run(siteId)),
   healthScores: () => call<SiteHealth[] | null>(HealthService.Scores()),
   pages: (siteId: number, filter: PageFilter, contains: string) => call<PageList>(HealthService.Pages(siteId, filter, contains)),

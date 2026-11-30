@@ -108,3 +108,79 @@ func (s *Store) BingTotals(ctx context.Context, siteID int64, from, to string) (
 func (s *Store) BingDaily(ctx context.Context, siteID int64, from, to string) ([]DayValue, error) {
 	return s.dayValues(ctx, "SELECT day, clicks FROM bing_daily WHERE site_id = ? AND day BETWEEN ? AND ? ORDER BY day", siteID, from, to)
 }
+
+// BingTrafficDaily includes both daily metrics, without filling missing days.
+func (s *Store) BingTrafficDaily(ctx context.Context, siteID int64, from, to string) ([]DayPoint, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT day, clicks, impressions FROM bing_daily WHERE site_id = ? AND day BETWEEN ? AND ? ORDER BY day", siteID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []DayPoint{}
+	for rows.Next() {
+		var p DayPoint
+		if err := rows.Scan(&p.Day, &p.Clicks, &p.Impressions); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// BingEarliestDay is the earliest local daily or weekly record. Weekly dates
+// are week starts; this is a coverage hint, not a promise of complete history.
+func (s *Store) BingEarliestDay(ctx context.Context, siteID int64) (string, error) {
+	var day string
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MIN(day), '') FROM (
+		SELECT MIN(day) AS day FROM bing_daily WHERE site_id = ?1
+		UNION ALL SELECT MIN(week) FROM bing_queries WHERE site_id = ?1
+		UNION ALL SELECT MIN(week) FROM bing_pages WHERE site_id = ?1
+	)`, siteID).Scan(&day)
+	return day, err
+}
+
+// BingTrafficRow compares a query or page's whole-week totals.
+type BingTrafficRow struct {
+	Key             string  `json:"key"`
+	Clicks          float64 `json:"clicks"`
+	Impressions     float64 `json:"impressions"`
+	CTR             float64 `json:"ctr"`
+	Position        float64 `json:"position"`
+	PrevImpressions float64 `json:"prevImpressions"`
+}
+
+// BingTraffic aggregates weeks whose start is in [from, to] or
+// [prevFrom, prevTo]. Callers extend each daily window's start by six days
+// to include every intersecting week, without prorating it. Comparisons
+// happen before the top-50 limit; previous-only keys remain as zero rows.
+func (s *Store) BingTraffic(ctx context.Context, siteID int64, kind, from, to, prevFrom, prevTo string) ([]BingTrafficRow, error) {
+	t, ok := bingStatTables[kind]
+	if !ok {
+		return nil, errors.New("store: unknown Bing stat kind " + kind)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+t[1]+`,
+		SUM(CASE WHEN week BETWEEN ?1 AND ?2 THEN clicks ELSE 0 END),
+		SUM(CASE WHEN week BETWEEN ?1 AND ?2 THEN impressions ELSE 0 END) AS im,
+		COALESCE(SUM(CASE WHEN week BETWEEN ?1 AND ?2 THEN position * impressions ELSE 0 END) /
+			NULLIF(SUM(CASE WHEN week BETWEEN ?1 AND ?2 THEN impressions ELSE 0 END), 0), 0),
+		SUM(CASE WHEN week BETWEEN ?3 AND ?4 THEN impressions ELSE 0 END)
+		FROM `+t[0]+` WHERE site_id = ?5 AND
+		(week BETWEEN ?1 AND ?2 OR week BETWEEN ?3 AND ?4)
+		GROUP BY `+t[1]+` ORDER BY im DESC, `+t[1]+` ASC LIMIT 50`, from, to, prevFrom, prevTo, siteID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []BingTrafficRow{}
+	for rows.Next() {
+		var r BingTrafficRow
+		if err := rows.Scan(&r.Key, &r.Clicks, &r.Impressions, &r.Position, &r.PrevImpressions); err != nil {
+			return nil, err
+		}
+		if r.Impressions > 0 {
+			r.CTR = r.Clicks / r.Impressions
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

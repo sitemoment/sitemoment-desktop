@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   change, coverageText, fmtBytes, fmtCompact, fmtCredits, fmtDate, fmtDateTime, fmtPct, guessBingSite, guessGAProperty, guessProperty, healthState,
-  kdClass, metricNote, niceScale, nextBackfillText, nextHumanRun, noticeTarget, outcomeText, posChange, sliceLabel, sliceStateText, syncStatusLabel,
+  kdClass, metricNote, niceScale, nextBackfillText, nextHumanRun, humanQueue, noticeTarget, outcomeText, posChange, sliceLabel, sliceStateText, syncStatusLabel,
+  codeLocation, fmtMs, repoLocation, scopesText, tileDelta, tileSource, tileValue, otherPeriod, cappedCount,
 } from "./format";
-import type { RunView, SliceProgress, SourceProgress, SyncStatus } from "./types";
+import type { RunView, SliceProgress, SourceProgress, SyncStatus, Tile } from "./types";
 
 describe("format", () => {
   it("compacts big numbers", () => {
@@ -21,6 +22,16 @@ describe("format", () => {
   });
   it("formats byte counts below a megabyte as KB", () => {
     expect(fmtBytes(524288)).toBe("512.0 KB");
+  });
+  it("tells data of another period from the selected one", () => {
+    expect(otherPeriod(undefined, 28)).toBe(false);
+    expect(otherPeriod(28, 28)).toBe(false);
+    expect(otherPeriod(28, 7)).toBe(true);
+  });
+  it("shows a full capped list as limit+", () => {
+    expect(cappedCount(0, 50)).toBe("0");
+    expect(cappedCount(49, 50)).toBe("49");
+    expect(cappedCount(50, 50)).toBe("50+");
   });
   it("compares periods", () => {
     expect(change(120, 100)).toEqual({ text: "+20.0%", up: true });
@@ -43,7 +54,7 @@ describe("format", () => {
     ];
     expect(guessProperty(props, "www.example.com")).toBe("sc-domain:example.com");
     expect(guessProperty(props, "blog.example.com")).toBe("https://blog.example.com/");
-    expect(guessProperty(props, "other.org")).toBe("https://blog.example.com/");
+    expect(guessProperty(props, "other.org")).toBe("");
     expect(guessProperty([], "other.org")).toBe("");
   });
 });
@@ -54,6 +65,9 @@ describe("M2 formatting", () => {
     expect(fmtCredits(3000)).toBe("3,000");
     expect(fmtCredits(0.5)).toBe("0.5");
     expect(fmtCredits(1234.5)).toBe("1,234.5");
+    expect(fmtCredits(0.01)).toBe("0.01");
+    expect(fmtCredits(0.04)).toBe("0.04");
+    expect(fmtCredits(1234.567)).toBe("1,234.57");
   });
   it("notes where a keyword number came from", () => {
     expect(metricNote({ value: 1900, source: "sitemoment", at: 1790000000 })).toBe("SiteMoment · 2026-09-21");
@@ -72,7 +86,7 @@ describe("M2 formatting", () => {
       { property: "properties/2", displayName: "example.com - GA4", account: "accounts/1", accountName: "A" },
     ];
     expect(guessGAProperty(props, "www.example.com")).toBe("properties/2");
-    expect(guessGAProperty(props, "nothing.org")).toBe("properties/1");
+    expect(guessGAProperty(props, "nothing.org")).toBe("");
     expect(guessGAProperty([], "x.org")).toBe("");
     const sites = [{ url: "https://blog.example.com/", verified: true }, { url: "https://www.example.com/", verified: true }];
     expect(guessBingSite(sites, "example.com")).toBe("https://www.example.com/");
@@ -131,7 +145,8 @@ describe("health, tasks and notices", () => {
     expect(syncStatusLabel(running, false, { siteId: 1, slice: "query", day: "2026-11-09", done: 3, total: 7 })).toBe("同步中 查询词 3/7");
     expect(syncStatusLabel(failed, false, null)).toBe("同步失败：Google 接口限流，稍后自动重试");
     expect(syncStatusLabel(stopped, false, null)).toBe("已停止同步");
-    expect(syncStatusLabel(done, false, null)).toBe("● 已同步 08:00");
+    expect(syncStatusLabel(done, false, null)).toBe("● 全部完成 08:00");
+    expect(syncStatusLabel({ ...done, remaining: 20, nextBackfillAt: at }, false, null)).toBe("本轮完成，历史回填中 · 下次 08:00");
     // Paused overrides every other state, including a run still "running".
     expect(syncStatusLabel(running, true, null)).toBe("已暂停");
   });
@@ -179,4 +194,51 @@ describe("health, tasks and notices", () => {
     expect(nextBackfillText(noSchedule)).toBe("—");
     expect(nextBackfillText(done)).toBe("—");
   });
+});
+
+describe("product data formatting", () => {
+  const tile = (t: Partial<Tile>): Tile => ({ source: "mxdp", metric: "newUsers", label: "", from: "", to: "", current: 0, previous: 0, daily: [], ...t });
+  it("formats tile values by unit", () => {
+    expect(tileValue(tile({ current: 12345 }))).toBe("12.3K");
+    expect(tileValue(tile({ current: 0.0099, unit: "pct" }))).toBe("0.99%");
+    expect(tileSource(tile({}))).toBe("产品");
+    expect(tileSource(tile({ source: "ga" }))).toBe("GA4");
+  });
+  it("colours a drop in errors as good news", () => {
+    expect(tileDelta(tile({ current: 120, previous: 100 }))).toEqual({ text: "+20.0%", up: true });
+    expect(tileDelta(tile({ current: 120, previous: 100, lowerBetter: true }))).toEqual({ text: "+20.0%", up: true, good: false });
+    expect(tileDelta(tile({ current: 50, previous: 100, lowerBetter: true }))).toEqual({ text: "-50.0%", up: false, good: true });
+    expect(tileDelta(tile({ current: 5, previous: 0, lowerBetter: true }))).toBeNull();
+  });
+  it("compares ratios in percentage points", () => {
+    expect(tileDelta(tile({ unit: "pct", lowerBetter: true, current: 0.012, previous: 0.002 }))).toEqual({ text: "1.00 pt", up: true, good: false });
+    expect(tileDelta(tile({ unit: "pct", lowerBetter: true, current: 0.001, previous: 0 }))).toEqual({ text: "0.10 pt", up: true, good: false });
+    expect(tileDelta(tile({ unit: "pct", current: 0.001, noPrevious: true }))).toBeNull();
+  });
+  it("formats latencies", () => {
+    expect(fmtMs(950)).toBe("950 ms");
+    expect(fmtMs(2500)).toBe("2.5 s");
+    expect(fmtMs(90000)).toBe("1.5 min");
+  });
+  it("marks the code location as file:line", () => {
+    expect(codeLocation("internal/api/usage.go", 203)).toBe("internal/api/usage.go:203");
+    expect(codeLocation("app.js", 0)).toBe("app.js");
+    expect(codeLocation("", 3)).toBe("—");
+    expect(repoLocation("apps/server-go/", "internal/a.go", 12)).toBe("apps/server-go/internal/a.go:12");
+    expect(repoLocation("", "internal/a.go", 12)).toBe("internal/a.go:12");
+  });
+  it("names token scopes", () => {
+    expect(scopesText(["people", "ops"])).toBe("用户和事件 · 错误、接口、AI");
+    expect(scopesText([])).toBe("—");
+  });
+});
+
+it("keeps all human checks when the latest one completes", () => {
+  const a: RunView = { id: 1, collector: "a", input: "", status: "need_human", error: "", createdAt: 1, finishedAt: 0 };
+  const b: RunView = { ...a, id: 2, collector: "b" };
+  const queue = humanQueue(humanQueue([], a), b);
+  expect(queue.map((r) => r.id)).toEqual([1, 2]);
+  expect(humanQueue(queue, { ...b, status: "ok" })).toEqual([a]);
+  expect(humanQueue(queue, { ...a, humanDeadline: 123 })).toHaveLength(2);
+  expect(humanQueue(queue, { ...a, status: "cancelled" })).toEqual([b]);
 });

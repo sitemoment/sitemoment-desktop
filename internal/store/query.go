@@ -17,6 +17,7 @@ type FactQuery struct {
 	SiteID   int64
 	Dim      string
 	From, To string
+	Exact    string // optional exact dimension match
 	Contains string
 	Exclude  string
 	OrderBy  string
@@ -60,6 +61,10 @@ type BingStatRow struct {
 func factSQL(q FactQuery, keyExpr string, orderCols map[string]string, defaultOrder string) (string, []any, error) {
 	var sb strings.Builder
 	var args []any
+	if q.Exact != "" {
+		sb.WriteString(" AND " + keyExpr + " = ?")
+		args = append(args, q.Exact)
+	}
 	if q.Contains != "" {
 		sb.WriteString(" AND instr(lower(" + keyExpr + "), lower(?)) > 0")
 		args = append(args, q.Contains)
