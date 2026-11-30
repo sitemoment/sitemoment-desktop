@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs>
+<linearGradient id="bgb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a2030"/><stop offset="1" stop-color="#0a0d13"/></linearGradient>
+<linearGradient id="lnb" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#1fb5c9"/><stop offset="1" stop-color="#9b7cff"/></linearGradient>
+<radialGradient id="glowb"><stop offset="0" stop-color="#b9a6ff" stop-opacity=".9"/><stop offset="1" stop-color="#8b6cf0" stop-opacity="0"/></radialGradient>
+<linearGradient id="sheenb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".10"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+</defs>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bgb)"/>
+
+<path d="M 668 318 C 610 262 420 262 392 372 C 366 476 652 492 640 620 C 628 742 430 760 352 694" fill="none" stroke="url(#lnb)" stroke-width="92" stroke-linecap="round"/>
+<circle cx="680" cy="306" r="130" fill="url(#glowb)"/>
+<circle cx="680" cy="306" r="56" fill="#fff"/>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#sheenb)"/>
+<rect x="101.5" y="101.5" width="821" height="821" rx="184" fill="none" stroke="#fff" stroke-opacity=".08" stroke-width="3"/>
+</svg>

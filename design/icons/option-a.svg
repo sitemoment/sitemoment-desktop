@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs>
+<linearGradient id="bga" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a2030"/><stop offset="1" stop-color="#0a0d13"/></linearGradient>
+<linearGradient id="lna" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#1fb5c9"/><stop offset="1" stop-color="#9b7cff"/></linearGradient>
+<radialGradient id="glowa"><stop offset="0" stop-color="#b9a6ff" stop-opacity=".9"/><stop offset="1" stop-color="#8b6cf0" stop-opacity="0"/></radialGradient>
+<linearGradient id="sheena" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".10"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+</defs>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bga)"/>
+
+<g stroke="#fff" stroke-opacity=".05" stroke-width="4"><line x1="220" y1="400" x2="804" y2="400"/><line x1="220" y1="540" x2="804" y2="540"/><line x1="220" y1="680" x2="804" y2="680"/></g>
+<polyline points="240,700 380,600 480,650 620,470 730,360" fill="none" stroke="url(#lna)" stroke-width="64" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="740" cy="350" r="150" fill="url(#glowa)"/>
+<circle cx="740" cy="350" r="62" fill="#fff"/>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#sheena)"/>
+<rect x="101.5" y="101.5" width="821" height="821" rx="184" fill="none" stroke="#fff" stroke-opacity=".08" stroke-width="3"/>
+</svg>
