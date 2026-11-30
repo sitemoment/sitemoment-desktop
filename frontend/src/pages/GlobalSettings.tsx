@@ -206,6 +206,9 @@ export function GlobalSettings(props: {
       }}
     >
       <div className="settings-head">
+        <button className="btn settings-back" onClick={props.onDone}>
+          ← 返回
+        </button>
         <b>设置</b>
         <span>对所有站点生效</span>
         <span className="grow" />

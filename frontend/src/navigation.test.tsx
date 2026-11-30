@@ -108,6 +108,15 @@ it("routes an unbound source to its settings row, restores the underlying page a
   await key("Escape"); expect(active()).toBe(first);
   expect(first.querySelector('[aria-label="搜索数据源"]')).toBeTruthy();
   await click("⚙ 设置"); await click("完成"); expect(active()).toBe(first);
+  await click("⚙ 设置"); await click("⚙ 设置"); expect(active()).toBe(first);
+  await click("⚙ 设置"); await click("← 返回"); expect(active()).toBe(first);
+  await click("⚙ 设置"); (document.activeElement as HTMLElement).blur();
+  await act(async () => { globalThis.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+  expect(host.querySelector('[aria-label="全局设置"]')).toBeNull();
+  await click("⚙ 设置"); await key("w", { metaKey: true });
+  expect(host.querySelector('[aria-label="全局设置"]')).toBeNull(); expect(host.querySelectorAll('[role="tab"]')).toHaveLength(1);
+  await click("⚙ 设置"); await act(async () => tab("heartie.net").click());
+  expect(host.querySelector('[aria-label="全局设置"]')).toBeNull(); expect(active()).toBe(first);
   await chooseSite("kition.ai"); await click("站点设置");
   await click("删除站点…", active()); expect(api.removeSite).not.toHaveBeenCalled();
   api.sites.mockResolvedValue([sites[0]]); api.removeSite.mockResolvedValue(undefined);
