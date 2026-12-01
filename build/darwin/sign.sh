@@ -48,10 +48,12 @@ notary_ready() {
 }
 
 # notarize submits $1 (a zip or a dmg), waits, and fails unless Apple accepts it.
+# Apple can hold a new team's first submissions for well over 30 minutes;
+# 90 minutes per submission stays inside the job's 6-hour limit.
 notarize() {
   local auth=(--key "$MAC_NOTARY_KEY_FILE" --key-id "$MAC_NOTARY_KEY_ID" --issuer "$MAC_NOTARY_ISSUER_ID")
   local out status sub
-  out=$(xcrun notarytool submit "$1" "${auth[@]}" --wait --timeout 30m --output-format json) || { echo "$out" >&2; exit 1; }
+  out=$(xcrun notarytool submit "$1" "${auth[@]}" --wait --timeout 90m --output-format json) || { echo "$out" >&2; exit 1; }
   status=$(printf '%s' "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))')
   sub=$(printf '%s' "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("id",""))')
   echo "sign.sh: notarization $sub: $status"

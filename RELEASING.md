@@ -230,11 +230,15 @@ reinstalled from the download page - keep the backup.
 1. Create a "Developer ID Application" certificate in the Apple Developer
    Program account, and export it together with its private key as a .p12
    (set a password) from Keychain Access. `security find-identity -v -p
-   codesigning` lists the certificate's name. This Mac currently has a
+   codesigning` lists the certificate's name. **Releases are signed with
+   the owner's own individual Developer ID, `Developer ID Application: MEI
+   ZHANG (MU6GHLHHBB)` (G2, valid until 2027-12-31; the six `MAC_*`
+   secrets were set on 2026-11-30).** The owner decided not to use the
    `Developer ID Application: Heartie Technology Limited (X3FLP9863V)`
-   certificate: using it means users see Heartie Technology Limited as the
-   developer, which is the owner's call, not this agent's - it is not used
-   by anything this agent built.
+   certificate that is also in this Mac's keychain - never sign
+   SiteMoment with it. The originals (.p12, key, notary .p8) are kept
+   outside this repository by the owner. Renew the certificate before it
+   expires and update `MAC_CERT_P12_BASE64` / `MAC_CERT_PASSWORD`.
 2. App Store Connect → Users and Access → Integrations → Team Keys, create a
    new API key with the "Developer" role, download the .p8 (only
    downloadable once), note its Key ID and Issuer ID.
