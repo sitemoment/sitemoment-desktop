@@ -141,7 +141,6 @@ export function SettingsPage({
 
       <ClaudeCode />
 
-      {root && <MailSettings key={root} root={root} accounts={accounts} call={call} work={work} refresh={refresh} guide={mailGuide} fail={fail} />}
 
       <Version />
 
@@ -232,7 +231,7 @@ const blank = (kind: string) => ({
   mailbox: "INBOX",
 });
 
-function MailSettings({
+export function MailSettings({
   root,
   accounts,
   call,

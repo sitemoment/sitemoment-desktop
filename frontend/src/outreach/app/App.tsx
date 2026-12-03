@@ -20,6 +20,7 @@ import { ProjectMaterials } from "../components/ProjectMaterials";
 import { CommandPalette, type Command } from "../components/CommandPalette";
 import { setPrefs, currentScheme, savedProjectScope, saveProjectScope } from "./prefs";
 import { copyText } from "./clipboard";
+import { openSettingsEvent } from "../../outreach-projects";
 import { lang, t } from "./i18n";
 import {
   NO_PROJECT,
@@ -195,7 +196,7 @@ export function App({
   const projects = useMemo(() => (site ? site.projects : projectNames(allRows)), [allRows, workspaceInfo, siteKey]);
   const unassigned = useMemo(() => rows.filter((r) => !projectOf(r)).length, [rows]);
   const scope: ProjectScope =
-    !projects.length || !projectPref
+    site || !projects.length || !projectPref
       ? ""
       : projectPref === NO_PROJECT
         ? unassigned
@@ -532,11 +533,8 @@ export function App({
     void navigate("help");
   };
   const mailGuide = () => openHelp(helpArticles.mail);
-  // Settings stay mounted; once shown, bring the mailbox section into view.
-  const connectMail = () =>
-    void navigate("settings").then(() =>
-      setTimeout(() => document.getElementById("mail-settings")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60),
-    );
+  // Mailboxes are SiteMoment-wide (several accounts, any site): ⚙ 设置 → 邮箱.
+  const connectMail = () => window.dispatchEvent(new CustomEvent(openSettingsEvent, { detail: "邮箱" }));
   const revealWorkspace = () => void invoke("workspace_reveal", { root }).catch((e) => setError(String(e)));
   const copyWorkspacePath = () =>
     void copyText(root)
@@ -744,7 +742,7 @@ export function App({
     none: unassigned,
   };
   const scopeLabel =
-    projects.length > 0 && (view === "today" || view === "people") ? (
+    !site && projects.length > 0 && (view === "today" || view === "people") ? (
       <span className="scope">
         ·{scope === NO_PROJECT ? t("No project") : scope ? <ProjectTag name={scope} /> : t("All projects")}
       </span>
@@ -812,6 +810,7 @@ export function App({
           setMaterials(true);
         }}
         agentOpen={agentOpen}
+        siteMode={!!site}
         agentSessions={agentSessions}
         navigate={(v) => void navigate(v)}
         toggleAgent={() => setAgentOpen((o) => !o)}

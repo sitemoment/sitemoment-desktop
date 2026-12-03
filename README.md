@@ -7,9 +7,9 @@
 
 ## 外联（原 OutreachDex，2026-12-02 合并）
 
-外联是网站运营的一个环节：每个站点的菜单里有「✉ 外联」（产品和关键词之间），「全部站点」标签里也有，显示所有站点的人。内容是原来的 OutreachDex 工作区：今日、人、名单、邮件（IMAP 收、SMTP 发）、来源。Agent 是你自己的 Claude Code：运行一次外联「设置 → Claude Code」里的命令（`claude mcp add --scope user sitemoment-outreach -- <SiteMoment 程序> outreach mcp`），之后只要 SiteMoment 开着，Claude Code 就能通过 MCP 读写联系人、笔记和草稿（没有发送工具），`context.get` 能看到你在界面上选中的人和站点。连接信息由运行中的 SiteMoment 写在数据目录的 `outreach/mcp.json`（仅本人可读，每次启动更换，退出时删除）。页面上「让 Agent…」的按钮会把任务复制下来，粘贴到 Claude Code 里。
+外联是网站运营的一个环节：每个站点的菜单里有「✉ 外联」（产品和关键词之间），「全部站点」标签里也有，显示所有站点的人。内容是原来的 OutreachDex 工作区：今日、人、名单、邮件（IMAP 收、SMTP 发）、来源。邮箱账号是全局的（可以有多个，所有站点共用），在 ⚙ 设置 → 邮箱 里管理。Agent 是你自己的 Claude Code：运行一次外联「设置 → Claude Code」里的命令（`claude mcp add --scope user sitemoment-outreach -- <SiteMoment 程序> outreach mcp`），之后只要 SiteMoment 开着，Claude Code 就能通过 MCP 读写联系人、笔记和草稿（没有发送工具），`context.get` 能看到你在界面上选中的人和站点。连接信息由运行中的 SiteMoment 写在数据目录的 `outreach/mcp.json`（仅本人可读，每次启动更换，退出时删除）。页面上「让 Agent…」的按钮会把任务复制下来，粘贴到 Claude Code 里。
 
-- **站点=项目**：外联工作区只有一个，每个站点对应一个以域名命名的项目（如 `kition.ai`，简介在工作区的 `campaigns/kition.ai.md`）。站点标签里的外联只显示这个站点的项目，在「站点设置 → 外联」里还可以勾选其他项目归这个站点（比如 KitionPaper 归 kition.ai）；在站点标签的外联里新建的项目自动归这个站点。
+- **站点=项目**：外联工作区只有一个，每个站点对应一个以域名命名的项目（如 `kition.ai`，简介在工作区的 `campaigns/kition.ai.md`）。站点标签里的外联只显示这个站点的人（不再有项目列表，站点就是范围；「全部站点」标签里可以按项目切换），在「站点设置 → 外联」里还可以勾选其他项目归这个站点（比如 KitionPaper 归 kition.ai）；在站点标签的外联里新建的项目自动归这个站点。
 - **产品用户自动成为联系人**：站点绑定了产品数据（MXDP）后，SiteMoment 同步下来的用户和事件直接进入外联，不会再去产品后台拉一遍。每次产品数据同步完、工作区打开时都会同步：新用户自动建成站点项目的联系人；已有联系人按验证过的邮箱关联，没有项目的归到站点项目；注册、购买、订阅等事件进入时间线（每天的 `active_day` 不进时间线，活跃情况看 `last_active_at` 属性）。来源 id 是域名换成短横线（`kition-ai`），证据文件在工作区的 `sources/kition-ai/`。邮箱匹配不确定的用户留在「来源」里等你确认。
 - 只支持 macOS（Kition 的表格和笔记组件只有 macOS 版本，发布只带 Apple 芯片的组件）。在 Windows / Linux 上，外联会显示「不可用」。开发前先运行 `make kition`（下载并校验 `third_party/kition`），`make test-kit` 用来跑依赖这些组件的测试。
 - 数据全部在 SiteMoment 的数据目录里：外联只有一个工作区 `outreach/workspace`（联系人表、人物笔记、草稿、邮件，仍是普通文件，「显示在 Finder 中」可以打开），其余数据（设置、邮箱账号、来源、Agent 会话、名单）和网站数据在同一个 `sitemoment.db` 里，表名以 `outreach_` 开头。第一次启动时，OutreachDex 的数据库（`~/Library/Application Support/OutreachDex/outreachdex.sqlite`，或旧版 SiteMoment 复制到 `outreach/` 的那份，导入后改名为 `.imported`）导入 `sitemoment.db`，它的工作区（默认 `~/Documents/OutreachDex`）复制进 `outreach/workspace`，邮箱、来源等设置跟着过来，旧文件夹原样保留作备份并留一个说明文件；旧的 OutreachDex 还开着时不搬，退出后重启 SiteMoment 再搬。邮箱密码第一次用到时，从钥匙串的 `OutreachDex` 项搬到 `SiteMoment` 项。

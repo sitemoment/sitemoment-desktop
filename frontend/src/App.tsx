@@ -1,7 +1,7 @@
 import { CancelError } from "@wailsio/runtime";
 import { lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { api, errText, onEvent } from "./api";
-import { outreachProjectsChanged } from "./outreach-projects";
+import { openSettingsEvent, outreachProjectsChanged } from "./outreach-projects";
 import { TabWorkspace } from "./TabWorkspace";
 import { TabBar } from "./components/TabBar";
 import { SitePicker } from "./components/SitePicker";
@@ -75,7 +75,13 @@ export default function App() {
         .catch(() => {});
     reload();
     window.addEventListener(outreachProjectsChanged, reload);
-    return () => window.removeEventListener(outreachProjectsChanged, reload);
+    // 外联's 「连接邮箱」 and the like open a category of the global settings.
+    const open = (e: Event) => setSettings(((e as CustomEvent).detail as SettingsCategory) || "账号");
+    window.addEventListener(openSettingsEvent, open);
+    return () => {
+      window.removeEventListener(outreachProjectsChanged, reload);
+      window.removeEventListener(openSettingsEvent, open);
+    };
   }, []);
   const [bindingJump, setBindingJump] = useState<{ siteId: number; source: "gsc" | "bing"; revision: number }>();
   const [notices, setNotices] = useState<Record<string, { page: Page; id: number; revision: number }>>({});

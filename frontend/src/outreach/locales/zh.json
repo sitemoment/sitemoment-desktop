@@ -599,7 +599,7 @@
   "Pass": "通过",
   "Password (leave blank to keep)": "密码（留空保留）",
   "Password / app password": "密码 / 应用专用密码",
-  "Passwords are kept in the macOS Keychain; each workspace is configured separately.": "密码保存在 macOS 钥匙串里，每个工作区独立配置。",
+  "Passwords are kept in the macOS Keychain; each workspace is configured separately.": "密码保存在 macOS 钥匙串里；这些邮箱所有站点共用，来信会自动归到对应的人。",
   "Paste a link or text.": "请贴入链接或文字。",
   "Paste a web page, social post or user feedback, or sync your mailbox.": "贴入网页、社交动态或用户反馈，或同步邮箱中的往来。",
   "Paste the relevant text; saving only a link won't fetch the page.": "粘贴相关原文；只保存链接不会自动抓取网页。",

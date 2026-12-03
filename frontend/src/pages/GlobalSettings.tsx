@@ -1,5 +1,5 @@
 import { CancelError } from "@wailsio/runtime";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { api, errText, signedOut, type Cancellable } from "../api";
 import { useConfirmation } from "../components/ConfirmDialog";
 import { ModelSettingsPanel } from "../components/ModelSettings";
@@ -18,6 +18,7 @@ import type { Account, Connection, Info, Site } from "../types";
 export const settingCategories = [
   "账号",
   "数据源账号",
+  "邮箱",
   "站点",
   "AI 模型",
   "AI 编程助手",
@@ -28,6 +29,9 @@ export const settingCategories = [
   "隐私与数据",
 ] as const;
 export type SettingsCategory = (typeof settingCategories)[number];
+
+// 外联's mailboxes: SiteMoment-wide, loaded with the outreach module's code and styles.
+const MailSettingsRoot = lazy(() => import("../outreach/MailSettingsRoot"));
 
 export function GlobalSettings(props: {
   account: Account | null;
@@ -441,6 +445,11 @@ export function GlobalSettings(props: {
           )}
           {dialog}
           {siteDialog}
+          {category === "邮箱" && (
+            <Suspense fallback={<p className="src-note">正在读取邮箱…</p>}>
+              <MailSettingsRoot />
+            </Suspense>
+          )}
           {category === "同步" && <SyncPanel />}
           {category === "网络" && <NetworkPanel />}
           {category === "AI 编程助手" && <DevbridgePanel />}

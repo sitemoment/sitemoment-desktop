@@ -19,6 +19,7 @@ export function Sidebar({
   busy,
   counts,
   agentOpen,
+  siteMode = false,
   agentSessions,
   navigate,
   toggleAgent,
@@ -50,6 +51,8 @@ export function Sidebar({
   busy: boolean;
   counts: { today: number; people: number; sources: number };
   agentOpen: boolean;
+  /** In a site's tab: the site is the scope, so no project list. */
+  siteMode?: boolean;
   agentSessions: number;
   navigate: (view: View) => void;
   toggleAgent: () => void;
@@ -129,7 +132,8 @@ export function Sidebar({
           )}
         </div>
       </details>
-      {root && projects.items.length > 0 && (
+      {/* In a site's tab the site is the scope (SiteMoment's menu picked it): no project list. */}
+      {root && !siteMode && projects.items.length > 0 && (
         // One click changes the project everything below shows; the one in scope stays marked.
         <div className="projects" role="group" aria-label={t("Projects")}>
           <div className="projects-head">

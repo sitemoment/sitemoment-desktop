@@ -459,3 +459,5 @@ select.chip { padding: 2px 4px; }
 .outreach-area > .odx { flex: 1; min-width: 0; height: 100%; user-select: text; cursor: auto; }
 .outreach-unavailable { margin: auto; max-width: 480px; padding: 24px; color: var(--text-2); }
 .outreach-unavailable h2 { color: var(--text-1); font-size: 15px; margin: 0 0 8px; }
+/* ⚙ 设置 → 邮箱 (outreach/MailSettingsRoot): a block in the settings column, not a full page. */
+.odx.mail-settings-root { grid-column: 1 / -1; flex: 1; width: 100%; max-width: 820px; min-width: 0; height: auto; overflow: visible; background: transparent; user-select: text; cursor: auto; }
