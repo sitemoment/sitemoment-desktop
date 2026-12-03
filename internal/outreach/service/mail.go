@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -22,6 +21,7 @@ import (
 	"github.com/sitemoment/sitemoment-desktop/internal/outreach/core"
 	"github.com/sitemoment/sitemoment-desktop/internal/outreach/kitpool"
 	"github.com/sitemoment/sitemoment-desktop/internal/outreach/mail"
+	"github.com/sitemoment/sitemoment-desktop/internal/outreach/store"
 	"github.com/sitemoment/sitemoment-desktop/internal/secret"
 )
 
@@ -50,10 +50,7 @@ type MailState struct {
 }
 
 // userID scopes the app database's mail rows to the workspace.
-func (s *Service) userID() int64 {
-	sum := sha256.Sum256([]byte(s.Workspace.Root))
-	return int64(binary.LittleEndian.Uint64(sum[:8]) & (1<<63 - 1))
-}
+func (s *Service) userID() int64 { return store.WorkspaceUserID(s.Workspace.Root) }
 
 func nowMillis() int64 { return time.Now().UnixMilli() }
 

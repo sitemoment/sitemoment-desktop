@@ -900,12 +900,19 @@ export function App({
               <Logo size={48} />
               <h2>{t("Put people at the center of every conversation")}</h2>
               <p className="muted">{t("Contacts, profiles, activity and drafts awaiting review all live in your own workspace folder.")}</p>
+              {/* SiteMoment keeps one workspace: when it can't open, the banner says why. */}
               <div className="row-gap">
-                <button className="btn primary" onClick={() => void choose(true)}>
-                  {t("New workspace")}
-                </button>
-                <button className="btn" onClick={() => void choose(false)}>
-                  {t("Open existing workspace")}
+                <button
+                  className="btn primary"
+                  onClick={() =>
+                    void work(t("Opening workspace…"), async () => {
+                      const info = await invoke<V>("workspace_open_default");
+                      setError("");
+                      setRoot(info.root);
+                    })
+                  }
+                >
+                  {t("Try again")}
                 </button>
               </div>
             </div>
@@ -1221,7 +1228,6 @@ export function App({
             { id: "a:import", group: t("Actions"), title: t("Import contacts (CSV / TSV)"), icon: "inbox", run: () => void startImport() },
             { id: "a:import-whatsapp", group: t("Actions"), title: t("Import a WhatsApp chat"), icon: "inbox", run: () => void startChatImport("whatsapp") },
             { id: "a:import-linkedin", group: t("Actions"), title: t("Import LinkedIn messages"), icon: "inbox", run: () => void startChatImport("linkedin") },
-            { id: "a:workspace", group: t("Actions"), title: t("New workspace…"), icon: "folder", run: () => void choose(true) },
             { id: "a:reveal", group: t("Actions"), title: t("Show workspace folder in Finder"), icon: "folder", run: revealWorkspace },
             { id: "a:copy-path", group: t("Actions"), title: t("Copy workspace folder path"), icon: "note", run: copyWorkspacePath },
             {

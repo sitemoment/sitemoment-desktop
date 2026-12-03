@@ -1157,5 +1157,7 @@
   "Outreach is part of SiteMoment and updates with it (Settings → Updates).": "外联是 SiteMoment 的一部分，随 SiteMoment 一起更新（设置 → 软件更新）。",
   "Outreach needs the Kition kits, which this build of the app doesn't have.": "外联需要 Kition 组件，这个版本的应用里没有。",
   "This workspace is already open in another window (OutreachDex or SiteMoment). Close it there to continue.": "这个工作区已在另一个窗口（OutreachDex 或 SiteMoment）中打开。请先在那里关闭。",
-  "Outreach navigation": "外联导航"
+  "Outreach navigation": "外联导航",
+  "Outreach workspace": "外联工作区",
+  "Opening workspace…": "正在打开工作区…"
 }

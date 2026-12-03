@@ -16,10 +16,14 @@ import (
 // SiteMoment's side of outreach: its sites' product users join the open workspace as sources
 // (service.EnsureSiteSource), synced when SiteMoment has synced the site's product data.
 
-// OpenLast opens the workspace the page had open last, so the sites' users and the mailboxes
-// sync while the app runs, whether or not the page shows 外联. Nothing happens on a first
-// launch (the page creates the default workspace) or when the folder is gone.
+// OpenLast opens the managed workspace (made the first time), or without one the workspace the
+// page had open last, so the sites' users and the mailboxes sync while the app runs, whether or
+// not the page shows 外联.
 func (a *App) OpenLast(ctx context.Context) error {
+	if a.Managed != "" {
+		_, err := a.OpenManaged(ctx)
+		return err
+	}
 	var last string
 	if err := a.DB.Setting("last_workspace", &last); err != nil || last == "" {
 		return err

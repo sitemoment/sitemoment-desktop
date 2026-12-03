@@ -142,9 +142,27 @@ func newOutreach(data, version string, st *store.Store, keychain secret.Store, e
 				o.syncSite(site)
 			}
 		}
+		// 外联's one workspace lives in SiteMoment's data folder; the OutreachDex app's workspace
+		// is copied in the first time (its old folder stays as a backup).
+		core.Managed = filepath.Join(dir, "workspace")
+		var candidates []string
+		if os.Getenv("SITEMOMENT_DATA_DIR") == "" {
+			if home, err := os.UserHomeDir(); err == nil {
+				candidates = append(candidates, filepath.Join(home, "Documents", "OutreachDex"))
+			}
+		}
+		if from, err := core.MoveIn(ctx, core.Managed, candidates); err != nil {
+			log.Printf("outreach: move the workspace in: %v", err)
+			core.ManagedBlocked = err
+		} else if from != "" {
+			log.Printf("outreach: copied the workspace %s into %s", from, core.Managed)
+		}
 		go func() {
+			if core.ManagedBlocked != nil {
+				return
+			}
 			if err := core.OpenLast(ctx); err != nil {
-				log.Printf("outreach: open the last workspace: %v", err)
+				log.Printf("outreach: open the workspace: %v", err)
 			}
 		}()
 	}

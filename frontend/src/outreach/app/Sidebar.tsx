@@ -79,7 +79,8 @@ export function Sidebar({
     };
   }, []);
   const active = (key: View) => view === key || (key === "people" && (view === "person" || view === "table"));
-  const name = root ? root.split("/").pop() : t("Choose workspace");
+  // SiteMoment keeps one outreach workspace, in its own data folder.
+  const name = t("Outreach workspace");
   return (
     <aside className="side">
       <details ref={menu} className="ws">
@@ -124,27 +125,8 @@ export function Sidebar({
                 <Icon name="plus" />
                 {t("New project…")}
               </button>
-              <hr />
             </>
           )}
-          <button
-            onClick={() => {
-              if (menu.current) menu.current.open = false;
-              choose(false);
-            }}
-          >
-            <Icon name="folder" />
-            {t("Open workspace…")}
-          </button>
-          <button
-            onClick={() => {
-              if (menu.current) menu.current.open = false;
-              choose(true);
-            }}
-          >
-            <Icon name="plus" />
-            {t("New workspace…")}
-          </button>
         </div>
       </details>
       {root && projects.items.length > 0 && (

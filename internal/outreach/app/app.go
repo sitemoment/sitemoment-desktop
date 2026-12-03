@@ -42,6 +42,10 @@ type App struct {
 	Executable string
 	// Sites reads SiteMoment's sites as sources (service.Service.Sites); nil without them.
 	Sites func(base string) (gcsp.Reader, error)
+	// Managed is 外联's one workspace, in SiteMoment's data folder; OpenDefault opens it.
+	// ManagedBlocked, when set, says why it can't open yet (a workspace still to move in).
+	Managed        string
+	ManagedBlocked error
 	// Opened runs (in the background) when a workspace has opened: SiteMoment syncs its sites'
 	// users into it.
 	Opened func(root string)
@@ -222,6 +226,9 @@ func (a *App) opened(root string) (map[string]any, error) {
 // OpenDefault opens, or on first launch creates, <home>/Documents/OutreachDex. A folder of that
 // name that isn't a workspace is left alone; OutreachDex 2, 3, … are tried instead.
 func (a *App) OpenDefault(ctx context.Context, home string) (map[string]any, error) {
+	if a.Managed != "" {
+		return a.OpenManaged(ctx)
+	}
 	for n := 1; n <= 20; n++ {
 		name := "OutreachDex"
 		if n > 1 {
@@ -298,7 +305,9 @@ func (a *App) Call(ctx context.Context, root, action string, args json.RawMessag
 		}
 		a.mu.Unlock()
 		var last any
-		a.DB.Setting("last_workspace", &last)
+		if a.Managed == "" {
+			a.DB.Setting("last_workspace", &last)
+		} // else the page opens the default, which is the managed workspace
 		return map[string]any{"lastWorkspace": last, "config": a.Config(), "agents": a.agents(), "templates": core.Templates}, nil
 	case "settings.get":
 		return map[string]any{"config": a.Config(), "agents": a.agents()}, nil
