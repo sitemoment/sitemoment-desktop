@@ -3,6 +3,7 @@ import { api, errText } from "../api";
 import { SourceBinding } from "../components/SourceBinding";
 import { BindMXDP } from "../components/BindMXDP";
 import { DevbridgePanel } from "../components/DevbridgePanel";
+import { OutreachSettings } from "../components/OutreachSettings";
 import { useSiteDeletion } from "../components/SiteDeletion";
 import type { BindingSource } from "../navigation";
 import type { Site } from "../types";
@@ -49,6 +50,7 @@ export function SiteSettingsPage({
           <BindMXDP site={site} paused={paused} onChanged={onChanged} onError={setError} />
         </div>
       </section>
+      <OutreachSettings site={site} />
       <DevbridgePanel siteId={site.id} />
       <section className="panel">
         <h2>体检</h2>

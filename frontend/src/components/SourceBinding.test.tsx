@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { Simulate } from "react-dom/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SourceBinding } from "./SourceBinding";
 import { ModelSettingsPanel } from "./ModelSettings";
@@ -24,7 +23,15 @@ const render = async (node: React.ReactNode) => { await act(async () => root.ren
 const button = (text: string) => Array.from((document.querySelector("dialog") ?? document).querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === text)!;
 const click = async (text: string) => { await act(async () => button(text).click()); };
 const select = (label: string) => container.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
-const change = async (el: HTMLInputElement | HTMLSelectElement, value: string) => { await act(async () => { Simulate.change(el, { target: { value } } as unknown as NonNullable<Parameters<typeof Simulate.change>[1]>); }); };
+// React 19 has no Simulate: set the value the way the browser does and send the event React
+// listens to (input for text fields, change for selects).
+const change = async (el: HTMLInputElement | HTMLSelectElement, value: string) => {
+  await act(async () => {
+    const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
+    el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+  });
+};
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.resetAllMocks();

@@ -155,8 +155,11 @@ jobs:
             printf '%s' "$MAC_NOTARY_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/notary.p8"
             echo "MAC_NOTARY_KEY_FILE=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
           fi
+      - name: Fetch the Kition SDK (外联's kits; Apple silicon only, Intel Macs show 外联 as unavailable)
+        run: scripts/fetch-kition-sdk.sh darwin-arm64
       - name: Build, sign and package (wails3 task darwin:release)
         env:
+          REQUIRE_KITION: "1"
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
@@ -169,6 +172,9 @@ jobs:
           lipo -archs bin/SiteMoment.app/Contents/MacOS/sitemoment-desktop | grep -q 'x86_64 arm64'
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' bin/SiteMoment.app/Contents/Info.plist)" = "${VERSION%%-*}"
           codesign --verify --strict --verbose=2 bin/SiteMoment.app
+          k=bin/SiteMoment.app/Contents/Resources/kition
+          test -f "$k/kits.lock.json"
+          for exe in "$k"/bin/darwin-arm64/kition-table "$k"/bin/darwin-arm64/kition-note; do codesign --verify --strict "$exe"; done
           test "$(unzip -Z1 bin/release/SiteMoment-macos-universal.zip | cut -d/ -f1 | sort -u)" = "SiteMoment.app"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

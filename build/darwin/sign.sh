@@ -66,8 +66,22 @@ notarize() {
 case "$kind" in
 app)
   xattr -cr "$path"
+  # 外联's Kition kit executables first (hardened runtime, no entitlements), then their pins
+  # (kits.lock.json: the app refuses a kit that doesn't match), then the app, which seals both.
+  kition="$path/Contents/Resources/kition"
+  if [ -d "$kition/bin" ]; then
+    for exe in "$kition"/bin/*/kition-*; do
+      codesign "${opts[@]}" --options runtime "$exe"
+    done
+    (cd "$here/../.." && go run ./cmd/pinkits "$kition")
+  fi
   codesign "${opts[@]}" --options runtime --entitlements "$here/entitlements.plist" "$path"
   codesign --verify --strict --verbose=2 "$path"
+  if [ -d "$kition/bin" ]; then
+    for exe in "$kition"/bin/*/kition-*; do
+      codesign --verify --strict "$exe"
+    done
+  fi
   if notary_ready; then
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT

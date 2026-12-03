@@ -5,6 +5,16 @@
 - 许可证：AGPL-3.0-or-later
 - 设计文档：sitemoment 仓库 `docs/superpowers/specs/2026-11-10-sitemoment-desktop-design.md`
 
+## 外联（原 OutreachDex，2026-12-02 合并）
+
+外联是网站运营的一个环节：每个站点的菜单里有「✉ 外联」（产品和关键词之间），「全部站点」标签里也有，显示所有站点的人。内容是原来的 OutreachDex 工作区：今日、人、名单、邮件（IMAP 收、SMTP 发）、来源，右侧是 Agent 终端（本机的 Claude Code / Codex，通过 MCP 读写联系人和草稿，没有发送工具）。
+
+- **站点=项目**：外联工作区只有一个，每个站点对应一个以域名命名的项目（如 `kition.ai`，简介在工作区的 `campaigns/kition.ai.md`）。站点标签里的外联只显示这个站点的项目，在「站点设置 → 外联」里还可以勾选其他项目归这个站点（比如 KitionPaper 归 kition.ai）；在站点标签的外联里新建的项目自动归这个站点。
+- **产品用户自动成为联系人**：站点绑定了产品数据（MXDP）后，SiteMoment 同步下来的用户和事件直接进入外联，不会再去产品后台拉一遍。每次产品数据同步完、工作区打开时都会同步：新用户自动建成站点项目的联系人；已有联系人按验证过的邮箱关联，没有项目的归到站点项目；注册、购买、订阅等事件进入时间线（每天的 `active_day` 不进时间线，活跃情况看 `last_active_at` 属性）。来源 id 是域名换成短横线（`kition-ai`），证据文件在工作区的 `sources/kition-ai/`。邮箱匹配不确定的用户留在「来源」里等你确认。
+- 只支持 macOS（Kition 的表格和笔记组件只有 macOS 版本，发布只带 Apple 芯片的组件）。在 Windows / Linux 上，外联会显示「不可用」。开发前先运行 `make kition`（下载并校验 `third_party/kition`），`make test-kit` 用来跑依赖这些组件的测试。
+- 数据：工作区还是你选的文件夹（默认 `~/Documents/OutreachDex`）；应用自己的数据库在数据目录的 `outreach/` 下，第一次启动时从 `~/Library/Application Support/OutreachDex` 复制过来；邮箱密码第一次用到时，从钥匙串的 `OutreachDex` 项搬到 `SiteMoment` 项。同一个工作区同一时间只能被一个应用打开，用之前先退出旧的 OutreachDex。
+- 文档：`docs/outreach/`（架构、数据模型、GCSP、Agent 桥接、帮助中心原文）。
+
 ## 当前状态（2026-11-10）
 
 **导航与范围 P1（2026-11-29）**：标题栏使用独立站点标签（最多 12 个）；打开 A 后再开 B，各自保留页面、Google / Bing 子视图、时间范围、筛选、展开项、滚动和 Agent 会话。标签可拖动排序，重启从 `ui.tabs` / `ui.activeTab` 恢复；删除站点自动关闭相应标签，关闭最后一个会留下「全部站点」。

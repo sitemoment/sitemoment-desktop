@@ -28,6 +28,7 @@ import (
 	"github.com/sitemoment/sitemoment-desktop/internal/health"
 	"github.com/sitemoment/sitemoment-desktop/internal/mxdpsync"
 	"github.com/sitemoment/sitemoment-desktop/internal/netproxy"
+	outreachcli "github.com/sitemoment/sitemoment-desktop/internal/outreach/cli"
 	"github.com/sitemoment/sitemoment-desktop/internal/paths"
 	"github.com/sitemoment/sitemoment-desktop/internal/rank"
 	"github.com/sitemoment/sitemoment-desktop/internal/ratelimit"
@@ -83,6 +84,14 @@ func googleSerpCacheHours(data json.RawMessage) int {
 }
 
 func main() {
+	// `outreach mcp` is the 外联 Agent's MCP server (the app runs it in the Agent's terminal);
+	// `outreach source check` checks a GCSP source.
+	if len(os.Args) > 1 && os.Args[1] == "outreach" {
+		if ran, code := outreachcli.Run(os.Args[2:], os.Stdout, os.Stderr); ran {
+			os.Exit(code)
+		}
+		log.Fatal("usage: sitemoment-desktop outreach mcp --workspace <folder> | outreach source check <url> --token <token>")
+	}
 	if len(os.Args) > 1 && os.Args[1] == "mcp" {
 		log.SetOutput(os.Stderr)
 		if err := devbridge.Run(context.Background(), devbridge.Options{GoogleClientID: googleClientID, GoogleClientSecret: googleClientSecret}); err != nil {
@@ -153,6 +162,13 @@ func main() {
 
 	var wapp *application.App
 	open := func(u string) error { return wapp.Browser.OpenURL(u) }
+	// quit closes the app for good: the page agreed (CloseService) or nothing needs asking.
+	var quitting atomic.Bool
+	quit := func() {
+		if quitting.CompareAndSwap(false, true) {
+			wapp.Quit()
+		}
+	}
 	// Events go to the main window only: Event.Emit runs JS in every window,
 	// and a collector window shows a third-party page that could read them.
 	var mainWin atomic.Pointer[application.WebviewWindow]
@@ -178,9 +194,16 @@ func main() {
 		OnFound: func(v string) {
 			notifier.Notify(ctx, app.Note{Title: "SiteMoment 有新版本", Body: "v" + v + " 已发布，在设置 → 软件更新里安装。", Kind: "update"})
 		},
-		Quit:     func() { wapp.Quit() },
+		Quit:     func() { quit() },
 		Provider: updates.ProviderConfig{Repo: env("SITEMOMENT_UPDATE_REPO", updates.Repo), HTTP: proxy.Client(10 * time.Minute)},
 	})
+	// The outreach module (外联) sends its events to the main window too.
+	out, err := newOutreach(dir, version, st, secrets, dispatch, func() { quit() })
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer out.Close()
+
 	progress := func(p gscsync.Progress) { emit("sync:progress", p) }
 	// googleLimiter conservatively paces GSC and GA4 requests per Google
 	// account (they share the account's API quota), across every site and
@@ -209,7 +232,10 @@ func main() {
 		Checker: &health.Checker{Store: st, Fetcher: fetcher, Inspector: app.GSCInspector{GSC: gsc, Tokens: tokens}},
 		Tasks:   &tasks.Service{Store: st, Fetcher: fetcher},
 	}
-	syncSvc.After = func(siteID int64) { ops.EvaluateTasks(ctx, siteID) }
+	syncSvc.After = func(siteID int64) {
+		ops.EvaluateTasks(ctx, siteID)
+		out.SiteSynced(siteID) // the site's product users into 外联
+	}
 	// save asks where to export a report (the system save dialog, over the main window).
 	save := func(name string) (string, error) {
 		d := wapp.Dialog.SaveFile().SetFilename(name).CanCreateDirectories(true)
@@ -245,9 +271,52 @@ func main() {
 		Portfolio:  app.AgentPortfolio{Service: portfolio},
 	}, emit)
 
+	closeAck := make(chan struct{}, 1)
+	closeService := &app.CloseService{
+		OnAck: func() {
+			select {
+			case closeAck <- struct{}{}:
+			default:
+			}
+		},
+		OnQuit: quit,
+	}
+	var closeAsked atomic.Bool
+	// requestClose asks the page whether the app may close (the outreach module may have unsaved
+	// editors or running Agent terminals); without an answer it quits after a few seconds.
+	requestClose := func() {
+		if !closeAsked.CompareAndSwap(false, true) {
+			return
+		}
+		select {
+		case <-closeAck:
+		default:
+		}
+		dispatch("app:close-requested", nil)
+		go func() {
+			select {
+			case <-closeAck:
+			case <-time.After(3 * time.Second):
+				log.Print("the page didn't answer the close request; quitting")
+				quit()
+			}
+			closeAsked.Store(false)
+		}()
+	}
+
 	wapp = application.New(application.Options{
 		Name: "SiteMoment",
-		Services: []application.Service{
+		// Cmd+Q asks the page first, like closing the window.
+		ShouldQuit: func() bool {
+			if quitting.Load() {
+				return true
+			}
+			requestClose()
+			return false
+		},
+		OnShutdown: out.Close,
+		Services: append([]application.Service{
+			application.NewService(closeService),
 			application.NewService(&devbridge.Service{Store: st, ChooseDir: func() (string, error) {
 				d := wapp.Dialog.OpenFile().CanChooseFiles(false).CanChooseDirectories(true)
 				if w := mainWin.Load(); w != nil {
@@ -279,7 +348,7 @@ func main() {
 			application.NewService(&app.ReportService{Ops: ops, Save: save}),
 			application.NewService(&app.NoticeService{Store: st}),
 			application.NewService(&app.NetworkService{Proxy: proxy, Probes: []string{"https://www.google.com/generate_204", apiBase + "/healthz"}}),
-		},
+		}, out.services...),
 		// The middleware serves collector windows their boot page and keeps
 		// them away from everything else the asset server offers.
 		Assets:            application.AssetOptions{Handler: application.AssetFileServerFS(assets), Middleware: webview.Middleware},
@@ -320,9 +389,15 @@ func main() {
 		wapp.Menu.Set(menu)
 	}
 
-	// Hidden collector windows would keep the app running after the main
-	// window closes.
-	win.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) { wapp.Quit() })
+	// Closing the main window quits the app (hidden collector windows would keep it running),
+	// once the page agreed: see requestClose.
+	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if quitting.Load() {
+			return
+		}
+		e.Cancel()
+		requestClose()
+	})
 	// Resolve the Google OAuth client from the backend without blocking
 	// startup; Configured/Connect/Properties/token refresh also try this on
 	// demand (with a short timeout) if it hasn't resolved yet.

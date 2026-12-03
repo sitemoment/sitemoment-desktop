@@ -1,7 +1,7 @@
 import type { Site } from "./types";
 
 export type Page =
-  "overview" | "search" | "traffic" | "product" | "keywords" | "health" | "tasks" | "reports" | "site-settings";
+  "overview" | "search" | "traffic" | "product" | "outreach" | "keywords" | "health" | "tasks" | "reports" | "site-settings";
 export type Tab = {
   id: string;
   kind: "site" | "all";
@@ -18,12 +18,15 @@ export const sitePages: [Page, string, string][] = [
   ["search", "⌖", "搜索"],
   ["traffic", "◔", "流量"],
   ["product", "◈", "产品"],
+  ["outreach", "✉", "外联"],
   ["keywords", "⌕", "关键词"],
   ["health", "✚", "体检"],
   ["tasks", "☑", "任务"],
   ["reports", "▤", "报告"],
   ["site-settings", "⚙", "站点设置"],
 ];
+/** The 全部站点 tab's pages: the side-by-side overview, and outreach across every site. */
+export const allPages = sitePages.filter(([page]) => page === "overview" || page === "outreach");
 let tabSequence = 0;
 export const newTab = (target: TabTarget): Tab => ({
   ...target,
@@ -54,7 +57,7 @@ export function restoreTabs(values: Record<string, string>, sites: Site[]): Tabs
         id: t.id,
         kind: t.kind,
         ...(t.kind === "site" ? { siteId: t.siteId } : {}),
-        page: t.kind === "all" || !sitePages.some(([page]) => page === t.page) ? "overview" : t.page,
+        page: (t.kind === "all" ? allPages : sitePages).some(([page]) => page === t.page) ? t.page : "overview",
         view: t.view && typeof t.view === "object" && !Array.isArray(t.view) ? t.view : {},
         sessionId: Number.isSafeInteger(t.sessionId) && t.sessionId > 0 ? t.sessionId : null,
       });

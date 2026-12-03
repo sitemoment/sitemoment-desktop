@@ -76,8 +76,8 @@ export function TabWorkspace({
 }) {
   const update = useRef(onUpdate);
   update.current = onUpdate;
-  const notifyTimer = useRef<ReturnType<typeof setTimeout>>();
-  const storeRef = useRef<TabQueryStore>();
+  const notifyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const storeRef = useRef<TabQueryStore>(undefined);
   if (!storeRef.current)
     storeRef.current = new TabQueryStore(tab.view, () => {
       clearTimeout(notifyTimer.current);
@@ -134,7 +134,8 @@ export function TabWorkspace({
       hidden={!active}
     >
       <main>
-        {pages.map((page) => (
+        {/* 外联 is one page for every tab, kept by App.tsx (outreach-area): not part of a tab's tree. */}
+        {pages.filter((page) => page !== "outreach").map((page) => (
           <NavigationContext.Provider key={page} value={{ active: active && page === tab.page, openBinding }}>
             <PageTree page={page} store={store} hidden={page !== tab.page} active={active && page === tab.page}>
               {tab.kind === "all" ? (

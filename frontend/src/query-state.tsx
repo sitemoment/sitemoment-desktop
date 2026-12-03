@@ -45,14 +45,14 @@ export function useQueryState<T>(
 ): [T, Dispatch<SetStateAction<T>>] {
   const context = useContext(QueryContext);
   const key = shared ? name : `${context?.scope}:${name}`;
-  const initialValue = useRef<T>();
+  const initialValue = useRef<T>(undefined);
   const initialized = useRef(false);
   if (!initialized.current) {
     initialValue.current = typeof initial === "function" ? (initial as () => T)() : initial;
     initialized.current = true;
   }
   // Standalone pages/tests get their own cache; App always supplies a tab cache.
-  const fallback = useRef<TabQueryStore>();
+  const fallback = useRef<TabQueryStore>(undefined);
   if (!fallback.current) fallback.current = new TabQueryStore({}, () => {});
   const store = context?.store ?? fallback.current;
   const localListeners = useRef(new Set<() => void>());
@@ -80,7 +80,7 @@ export function useQueryState<T>(
 }
 
 /** Wait for async content to grow before restoring a saved scroll position. */
-export function useQueryScroll(main: RefObject<HTMLElement>, store: QueryStore, scope: string, active = true) {
+export function useQueryScroll(main: RefObject<HTMLElement | null>, store: QueryStore, scope: string, active = true) {
   useLayoutEffect(() => {
     const root = main.current;
     if (!root || !active) return;

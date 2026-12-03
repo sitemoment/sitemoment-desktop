@@ -11,6 +11,10 @@ import type {
   SyncStatus, TaskView, GoogleSearchSummary, TrafficSummary, BingTrafficSummary, Transcript,
 } from "./types";
 import type { ProductAI, ProductErrorDetail, ProductErrors, ProductEvents, ProductInfo, ProductRequests, ProductSummary } from "./types";
+import { AppService as OutreachAppService } from "../bindings/github.com/sitemoment/sitemoment-desktop/internal/outreach/services";
+import { outreachProjectsChanged } from "./outreach-projects";
+/** The UI setting with each site's extra 外联 projects. */
+const outreachProjectsKey = "ui.outreach.projects";
 import { Service as UpdateService } from "../bindings/github.com/sitemoment/sitemoment-desktop/internal/updates";
 import type { UpdateStatus } from "./types";
 import { NetworkService, NotifyService } from "../bindings/github.com/sitemoment/sitemoment-desktop/internal/app";
@@ -39,6 +43,22 @@ export const signedOut: Account = {
 export const api = {
   uiSettings: () => call<Record<string, string>>(UIService.Load(["ui.tabs", "ui.activeTab", "ui.siteOrder"])),
   saveUISettings: (values: Record<string, string>) => call<void>(UIService.Save(values)),
+  /** 外联: each site's projects besides its own (named after its host), by host. */
+  outreachProjects: async (): Promise<Record<string, string[]>> => {
+    const values = await call<Record<string, string>>(UIService.Load([outreachProjectsKey]));
+    try {
+      const parsed = JSON.parse(values[outreachProjectsKey] || "{}");
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  },
+  saveOutreachProjects: async (byHost: Record<string, string[]>) => {
+    await call<void>(UIService.Save({ [outreachProjectsKey]: JSON.stringify(byHost) }));
+    window.dispatchEvent(new Event(outreachProjectsChanged));
+  },
+  /** The outreach workspace's projects (the last workspace 外联 had open). */
+  outreachWorkspaceProjects: () => call<string[] | null>(OutreachAppService.Projects()).then((p) => p ?? []),
  devbridge: () => call<BridgeView>(DevbridgeService.Get()),
  saveDevbridge: (settings: BridgeSettings) => call<void>(DevbridgeService.Save(settings)),
  associateDevbridgeRepo: (id: number) => call<string>(DevbridgeService.AssociateRepo(id)),

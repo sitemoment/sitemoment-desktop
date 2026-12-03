@@ -1,6 +1,7 @@
 import { CancelError } from "@wailsio/runtime";
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { api, errText, onEvent } from "./api";
+import { outreachProjectsChanged } from "./outreach-projects";
 import { TabWorkspace } from "./TabWorkspace";
 import { TabBar } from "./components/TabBar";
 import { SitePicker } from "./components/SitePicker";
@@ -10,6 +11,7 @@ import {
   orderSites,
   restoreSiteOrder,
   restoreTabs,
+  allPages,
   sitePages,
   tabsReducer,
   type Page,
@@ -38,6 +40,11 @@ import type {
   SyncStatus,
 } from "./types";
 
+// 外联 (outreach) is a page of every site (站点=项目) and of 全部站点. One outreach page serves
+// every tab (it holds the kit editors and the Agent's terminals): it loads on first use, then
+// stays mounted, hidden while another page shows, and shows the active tab's site.
+const OutreachRoot = lazy(() => import("./outreach/OutreachRoot"));
+
 export default function App() {
   const [account, setAccount] = useState<Account | null>(null);
   const [sites, setSites] = useState<Site[]>([]);
@@ -53,6 +60,23 @@ export default function App() {
   const [picker, setPicker] = useState<"open" | "replace" | null>(null);
   const [settings, setSettings] = useState<SettingsCategory | null>(null);
   const [collectorsOpen, setCollectorsOpen] = useState(false);
+  const outreach = tab.page === "outreach" && !collectorsOpen;
+  const [outreachMounted, setOutreachMounted] = useState(false);
+  useEffect(() => {
+    if (outreach) setOutreachMounted(true);
+  }, [outreach]);
+  // Each site's other projects in 外联 (站点设置 → 外联), by host; its own project is its host.
+  const [outreachProjects, setOutreachProjects] = useState<Record<string, string[]>>({});
+  useEffect(() => {
+    const reload = () =>
+      void Promise.resolve()
+        .then(() => api.outreachProjects())
+        .then((byHost) => setOutreachProjects(byHost ?? {}))
+        .catch(() => {});
+    reload();
+    window.addEventListener(outreachProjectsChanged, reload);
+    return () => window.removeEventListener(outreachProjectsChanged, reload);
+  }, []);
   const [bindingJump, setBindingJump] = useState<{ siteId: number; source: "gsc" | "bing"; revision: number }>();
   const [notices, setNotices] = useState<Record<string, { page: Page; id: number; revision: number }>>({});
   const updateTab = useCallback((id: string, patch: Partial<Tab>) => dispatchTabs({ type: "update", id, patch }), []);
@@ -393,6 +417,7 @@ export default function App() {
             ⚙ 设置
           </button>
           <button
+            hidden={outreach && !settings}
             className={"agent-toggle" + (agentOpen ? " on" : "")}
             title={agentOpen ? "收起 Agent" : "打开 Agent"}
             onClick={toggleAgent}
@@ -413,7 +438,7 @@ export default function App() {
               onPick={() => setPicker("replace")}
             />
             <nav className="side-nav" aria-label="主导航">
-              {(tab.kind === "all" ? sitePages.slice(0, 1) : sitePages).map(([page, icon, label]) => (
+              {(tab.kind === "all" ? allPages : sitePages).map(([page, icon, label]) => (
                 <button
                   key={page}
                   aria-current={!collectorsOpen && tab.page === page ? "page" : undefined}
@@ -532,7 +557,7 @@ export default function App() {
                   key={t.id}
                   tab={t}
                   site={t.kind === "site" ? (sites.find((s) => s.id === t.siteId) ?? null) : null}
-                  active={t.id === activeTab && !collectorsOpen && !settings}
+                  active={t.id === activeTab && !collectorsOpen && !settings && !outreach}
                   status={t.siteId ? statuses[t.siteId] : undefined}
                   paused={syncPaused}
                   account={account}
@@ -559,6 +584,31 @@ export default function App() {
               <main>
                 <CollectorsPage />
               </main>
+            )}
+            {outreachMounted && (
+              <div className="outreach-area" hidden={!outreach || settings !== null}>
+                <Suspense
+                  fallback={
+                    <div className="toolbar" role="status">
+                      正在加载外联…
+                    </div>
+                  }
+                >
+                  <OutreachRoot
+                    active={outreach && !settings}
+                    onProjectCreated={async (host, project) => {
+                      const byHost = await api.outreachProjects();
+                      const list = byHost[host] ?? [];
+                      if (!list.includes(project)) await api.saveOutreachProjects({ ...byHost, [host]: [...list, project] });
+                    }}
+                    site={
+                      site
+                        ? { host: site.host, projects: [site.host, ...(outreachProjects[site.host] ?? []).filter((p) => p !== site.host)] }
+                        : null
+                    }
+                  />
+                </Suspense>
+              </div>
             )}
           </div>
         </div>

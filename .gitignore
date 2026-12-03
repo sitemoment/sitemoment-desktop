@@ -18,3 +18,7 @@ frontend/node_modules
 
 # local env for make (Google OAuth client etc.)
 .env.local
+
+# The Kition SDK bundle (scripts/fetch-kition-sdk.sh) for 外联 (outreach)
+/third_party/kition/
+.DS_Store

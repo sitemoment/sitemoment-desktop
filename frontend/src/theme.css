@@ -450,3 +450,12 @@ select.chip { padding: 2px 4px; }
 .modal { z-index: 40; }
 .settings .row { flex-wrap: wrap; }
 .settings .row > .mono { overflow-wrap: anywhere; }
+
+/* 外联 (outreach): a site page whose content is the outreach module (src/outreach, styles scoped
+   to .odx by vite.config.ts), filling the content column beside the site menu. */
+.workspaces { position: relative; }
+.outreach-area { position: absolute; inset: 0; display: flex; background: var(--surface-0); }
+.outreach-area[hidden] { display: none; }
+.outreach-area > .odx { flex: 1; min-width: 0; height: 100%; user-select: text; cursor: auto; }
+.outreach-unavailable { margin: auto; max-width: 480px; padding: 24px; color: var(--text-2); }
+.outreach-unavailable h2 { color: var(--text-1); font-size: 15px; margin: 0 0 8px; }
