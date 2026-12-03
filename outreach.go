@@ -134,6 +134,9 @@ func newOutreach(data, version string, st *store.Store, keychain secret.Store, e
 	ctx, cancel := context.WithCancel(context.Background())
 	o := &outreach{core: core, kits: kits, cancel: cancel, store: st, ctx: ctx, available: unavailable == ""}
 	if o.available {
+		// 外联's one workspace lives in SiteMoment's data folder (before StartMCP, which lets
+		// the person's own Claude Code reach it).
+		core.Managed = filepath.Join(dir, "workspace")
 		go core.Scheduler(ctx)
 		if err := core.StartMCP(ctx); err != nil {
 			log.Printf("outreach: the Agent's MCP bridge: %v", err)
@@ -148,9 +151,8 @@ func newOutreach(data, version string, st *store.Store, keychain secret.Store, e
 				o.syncSite(site)
 			}
 		}
-		// 外联's one workspace lives in SiteMoment's data folder; the OutreachDex app's workspace
-		// is copied in the first time (its old folder stays as a backup).
-		core.Managed = filepath.Join(dir, "workspace")
+		// The OutreachDex app's workspace is copied in the first time (its old folder stays as a
+		// backup).
 		var candidates []string
 		if os.Getenv("SITEMOMENT_DATA_DIR") == "" {
 			if home, err := os.UserHomeDir(); err == nil {

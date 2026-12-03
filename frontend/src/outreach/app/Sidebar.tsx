@@ -209,19 +209,6 @@ export function Sidebar({
             <span className="nav-label">{t("Restart to update")}</span>
           </button>
         )}
-        {root && (
-          <button className={`nav ${agentOpen ? "on" : ""}`} onClick={toggleAgent} title="Agent · ⌘ / Ctrl+J">
-            <Icon name="terminal" />
-            <span className="nav-label">Agent</span>
-            {agentSessions > 0 ? (
-              <span className="count" title={t("{n} sessions still connected", { n: agentSessions })}>
-                <span className="dot ok" /> {agentSessions}
-              </span>
-            ) : (
-              <span className="count">⌘J</span>
-            )}
-          </button>
-        )}
         <button
           className={`nav ${view === "help" ? "on" : ""}`}
           aria-label={t("Help")}

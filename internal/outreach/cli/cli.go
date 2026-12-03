@@ -14,10 +14,13 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"time"
 
+	"github.com/sitemoment/sitemoment-desktop/internal/outreach/app"
 	"github.com/sitemoment/sitemoment-desktop/internal/outreach/gcsp"
 	"github.com/sitemoment/sitemoment-desktop/internal/outreach/version"
+	"github.com/sitemoment/sitemoment-desktop/internal/paths"
 )
 
 // Run runs the outreach command args name (the words after `outreach`), and reports whether
@@ -38,14 +41,19 @@ func Run(args []string, stdout, stderr io.Writer) (bool, int) {
 func mcpServe(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	workspace := flags.String("workspace", "", "the workspace folder")
+	workspace := flags.String("workspace", "", "the workspace folder (the app's terminals; an external client gets SiteMoment's own)")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
 	endpoint, token := os.Getenv("OUTREACHDEX_MCP_ENDPOINT"), os.Getenv("OUTREACHDEX_MCP_TOKEN")
 	if endpoint == "" || token == "" {
-		fmt.Fprintln(stderr, "Start the Agent from SiteMoment (外联): it connects this MCP server to the workspace.")
-		return 2
+		// An MCP client of the person's own (Claude Code): the running app's connect file.
+		c, err := readConnect()
+		if err != nil {
+			fmt.Fprintln(stderr, "SiteMoment isn't running (or 外联 isn't available): open SiteMoment, then start this MCP server again.")
+			return 2
+		}
+		endpoint, token = c.Endpoint, c.Token
 	}
 	// Set for the app's terminals, so the app shows which session did what.
 	session := os.Getenv("OUTREACHDEX_TERMINAL_SESSION")
@@ -65,8 +73,8 @@ func mcpServe(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		var err error
 		switch msg.Method {
 		case "initialize":
-			result = map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "outreachdex", "version": version.App},
-				"instructions": "Manage contacts and drafts. For a new request about the current person, call context.get once and pin the returned contact for the task. Explicitly named contacts take precedence. mail.accounts and mail.sync synchronize connected incoming mailboxes, never send. No sending tool exists. Report progress and completion with task.report; show results to the user with ui.open. Use dossier.write_section only for the agent-owned sections. The table_* tools act on contacts.ktable."}
+			result = map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "sitemoment-outreach", "version": version.App},
+				"instructions": "These are the tools of SiteMoment 外联 (one-to-one outreach): its workspace is SiteMoment's, not your working directory, so read and change it only through these tools. Manage contacts and drafts. For a new request about the current person, call context.get once and pin the returned contact for the task. Explicitly named contacts take precedence. mail.accounts and mail.sync synchronize connected incoming mailboxes, never send. No sending tool exists. Report progress and completion with task.report; show results to the user with ui.open. Use dossier.write_section only for the agent-owned sections. The table_* tools act on contacts.ktable."}
 		case "ping":
 			result = map[string]any{}
 		case "tools/list", "tools/call":
@@ -86,6 +94,23 @@ func mcpServe(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		out.Encode(answer)
 	}
 	return 0
+}
+
+// readConnect reads the connect file the running app leaves in its data folder.
+func readConnect() (app.Connect, error) {
+	var c app.Connect
+	dir, err := paths.DataDir()
+	if err != nil {
+		return c, err
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "outreach", app.ConnectFile))
+	if err != nil {
+		return c, err
+	}
+	if err := json.Unmarshal(b, &c); err != nil || c.Endpoint == "" || c.Token == "" {
+		return c, errors.New("invalid connect file")
+	}
+	return c, nil
 }
 
 // forward sends one request to the app's MCP bridge and waits (3 minutes at most) for its answer.

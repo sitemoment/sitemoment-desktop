@@ -209,6 +209,16 @@ type SystemService struct {
 	Version string
 }
 
+// MCPCommand is the command that connects Claude Code (in the person's own terminal) to 外联's
+// MCP tools: this program's `outreach mcp`, which reaches the running app.
+func (s *SystemService) MCPCommand() string {
+	exe, err := os.Executable()
+	if err != nil {
+		exe = "sitemoment-desktop"
+	}
+	return "claude mcp add --scope user sitemoment-outreach -- '" + strings.ReplaceAll(exe, "'", `'\''`) + "' outreach mcp"
+}
+
 // AppVersion is the running version ("dev" outside a release build).
 func (s *SystemService) AppVersion() string {
 	if s.Version == "" {

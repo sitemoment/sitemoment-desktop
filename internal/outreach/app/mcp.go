@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"time"
@@ -59,6 +60,9 @@ func (a *App) StartMCP(ctx context.Context) error {
 		}
 		l.Close()
 	}()
+	if err := a.openExternal(); err != nil {
+		fmt.Fprintf(a.stderr(), "outreach: the MCP connection file: %v\n", err)
+	}
 	go func() {
 		for {
 			conn, err := l.Accept()
@@ -134,8 +138,11 @@ func (a *App) serveBridge(ctx context.Context, conn net.Conn) {
 		ok = false
 	}
 	if !ok {
-		answer["error"] = "The MCP session token doesn't match this SiteMoment. Start the Agent from SiteMoment (外联)."
+		answer["error"] = "The MCP session token doesn't match this SiteMoment. Open SiteMoment and run `sitemoment-desktop outreach mcp` again."
 	} else {
+		if g.root == "" { // an external client's grant: the managed workspace
+			g.root = a.managedRoot()
+		}
 		frame.Request.Workspace, frame.Request.Session = g.root, g.session
 		if result, err := a.MCP(ctx, frame.Request); err != nil {
 			answer["error"] = err.Error()
@@ -151,7 +158,7 @@ func (a *App) serveBridge(ctx context.Context, conn net.Conn) {
 func (a *App) MCP(ctx context.Context, req MCPRequest) (any, error) {
 	ws, err := a.Workspace(req.Workspace)
 	if err != nil {
-		return nil, errors.New("This workspace isn't open in SiteMoment. Open it there, then try again.")
+		return nil, errors.New("外联的工作区还没有打开（SiteMoment 刚启动或外联不可用），稍后再试。")
 	}
 	switch req.Method {
 	case "tools/list":

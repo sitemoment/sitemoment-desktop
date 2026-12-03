@@ -1,10 +1,10 @@
 import { invoke, listen, getCurrentWindow, open, confirm, save } from "./native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TableEditor, saveEditors } from "../kits/TableEditor";
-import { Icon, Logo, Modal, Kbd, ProjectTag, channelKinds, channelNames } from "../components/ui";
+import { Icon, Logo, Modal, ProjectTag, channelKinds, channelNames } from "../components/ui";
 import { DraftReview } from "../components/DraftReview";
 import { IntakeForm } from "../components/IntakeForm";
-import { AgentDock, WorkspaceDocument, type AgentTask } from "../components/AgentDock";
+import { WorkspaceDocument, type AgentTask } from "../components/AgentDock";
 import { TodayPage } from "../pages/TodayPage";
 import { PeoplePage } from "../pages/PeoplePage";
 import { PersonPage } from "../pages/PersonPage";
@@ -20,7 +20,7 @@ import { ProjectMaterials } from "../components/ProjectMaterials";
 import { CommandPalette, type Command } from "../components/CommandPalette";
 import { setPrefs, currentScheme, savedProjectScope, saveProjectScope } from "./prefs";
 import { copyText } from "./clipboard";
-import { t } from "./i18n";
+import { lang, t } from "./i18n";
 import {
   NO_PROJECT,
   awaitsReply,
@@ -29,6 +29,7 @@ import {
   peopleInView,
   projectNames,
   projectOf,
+  scopeArgs,
   setWorkspace,
   type PeopleView,
   type ProjectScope,
@@ -39,7 +40,6 @@ import {
 
 export type View = "today" | "people" | "person" | "table" | "lists" | "mail" | "sources" | "settings" | "help";
 
-const agentOpenKey = "gc.agentOpen";
 
 /** A SiteMoment site as outreach sees it (站点=项目): the projects its people are in, its own
  *  (named after the host, where its product users go) first. */
@@ -112,10 +112,12 @@ export function App({
     [materials, setMaterials] = useState(false);
   // The project scope picked in the sidebar, remembered per workspace (prefs.ts).
   const [projectPref, setProjectPref] = useState<ProjectScope>("");
-  const [agentOpen, setAgentOpen] = useState(() => localStorage.getItem(agentOpenKey) !== "0");
+  // The Agent is the person's own Claude Code, connected through `sitemoment-desktop outreach mcp`
+  // (设置 → Claude Code): no terminal in the page any more.
+  const agentOpen = false;
+  const setAgentOpen = (_: boolean | ((open: boolean) => boolean)) => {};
   const [agentDocument, setAgentDocument] = useState("");
-  const [agentSessions, setAgentSessions] = useState(0);
-  const [agentTask, setAgentTask] = useState<AgentTask | null>(null);
+  const agentSessions = 0;
   // What the Agent can see beyond the current person (MCP context.get), and what it reports back.
   const [agentRecent, setAgentRecent] = useState<V[]>([]);
   // Known email addresses of the open draft's person, for the recipient check.
@@ -136,7 +138,7 @@ export function App({
     [currentList, setCurrentList] = useState("");
   const [agentWork, setAgentWork] = useState<Record<string, { session: string; at: number }>>({}),
     [agentSuggestion, setAgentSuggestion] = useState<{ kind: string; target: string } | null>(null),
-    [agentFocus, setAgentFocus] = useState<{ session: string; id: number } | null>(null);
+    setAgentFocus = (_: { session: string; id: number }) => {};
   const agentEvents = useRef<{ open: (data: V) => void; activity: (data: V) => void }>({ open: () => {}, activity: () => {} });
   const workspaceRoot = useRef(root);
   workspaceRoot.current = root;
@@ -162,11 +164,23 @@ export function App({
   };
   const fail = useCallback((message: string) => setError(message), []);
   const call = useCallback(<T,>(action: string, args: V = {}) => invoke<T>("app_call", { root, action, args }), [root]);
-  // Every analysis runs in the right-hand Agent, which reads and writes through MCP.
-  const askAgent = (task: AgentTask["task"], extra: Partial<AgentTask> = {}) => {
-    setAgentOpen(true);
-    setAgentTask({ task, contact: selected, ...extra, id: Date.now() });
-  };
+  // A task for the Agent (the person's Claude Code): its first message, copied to paste there.
+  const askAgent = (task: AgentTask["task"], extra: Partial<AgentTask> = {}) =>
+    void work(t("Preparing the task…"), async () => {
+      await saveEditors();
+      const { prompt } = await call<V>("terminal.prompt", {
+        task,
+        contact: (extra.contact ?? selected) || null,
+        list: extra.list || null,
+        note: extra.note || null,
+        source: extra.source || null,
+        external_id: extra.external_id || null,
+        lang,
+        ...scopeArgs(agentScope),
+      });
+      await copyText(prompt);
+      setNotice(t("The task is copied: paste it into Claude Code (connected in Settings → Claude Code)."));
+    });
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
   const followupDays = config.followupDays || 7;
   const stale = useCallback((r: Row) => needsFollowUp(r, followupDays), [followupDays]);
@@ -196,6 +210,32 @@ export function App({
   };
   /** The project new contacts start in: the one in scope, else the site's own. */
   const scopeProject = scope === NO_PROJECT ? "" : scope || site?.host || "";
+  // The Agent's scope: a site with one project works in it, not in every project of the workspace.
+  const agentScope = scope || (site?.projects.length === 1 ? site.host : "");
+  // What is on screen, for the Agent's context.get ("this person"), in order: a quick A → B → A
+  // ends at A.
+  const contextQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const agentDocumentShown = agentDocument || notePath || (view === "table" ? "contacts.ktable" : "");
+  const draftPath = draft?.path || "";
+  const listShown = view === "lists" ? currentList : "";
+  const selectionKey = view === "people" ? peopleSelection.join("\n") : "";
+  useEffect(() => {
+    if (!root) return;
+    contextQueue.current = contextQueue.current
+      .catch(() => {})
+      .then(() =>
+        call("context.set", {
+          contact: selected || null,
+          document: agentDocumentShown || null,
+          view: view || null,
+          list: listShown || null,
+          draft: draftPath || null,
+          selection: selectionKey ? selectionKey.split("\n") : [],
+          ...scopeArgs(agentScope),
+        }),
+      );
+    void contextQueue.current.catch(() => {});
+  }, [root, call, selected, agentDocumentShown, view, listShown, draftPath, selectionKey, agentScope]);
   const scopedRows = useMemo(() => rows.filter((r) => inScope(r, scope)), [rows, scope]);
   const bySlug = useMemo(() => new Map(rows.map((r) => [r.values.Slug, r])), [rows]);
   const slugInScope = (slug: string) => (!site || bySlug.has(slug)) && inScope(bySlug.get(slug), scope);
@@ -204,13 +244,6 @@ export function App({
   const showProjects = projects.length > 0 && !scope;
   const tagOf = (slug: string) => (showProjects ? projectOf(bySlug.get(slug)) : "");
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(agentOpenKey, agentOpen ? "1" : "0");
-    } catch {
-      /* optional */
-    }
-  }, [agentOpen]);
   // Confirmations fade out on their own; errors stay until dismissed.
   useEffect(() => {
     if (!notice) return;
@@ -286,10 +319,6 @@ export function App({
     on<V>("agent-activity", (data) => agentEvents.current.activity(data));
     const key = (e: KeyboardEvent) => {
       if (!activeRef.current) return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
-        e.preventDefault();
-        setAgentOpen((open) => !open);
-      }
       // ⌘K opens search everywhere except inside the terminal, where it belongs to the shell.
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" && !(e.target as HTMLElement)?.closest?.(".xterm")) {
         e.preventDefault();
@@ -301,8 +330,6 @@ export function App({
         void saveCurrent.current().catch((e) => fail(String(e)));
       }
     };
-    const toggleAgent = () => setAgentOpen((open) => !open);
-    window.addEventListener("globalcontact-agent-toggle", toggleAgent);
     window.addEventListener("keydown", key);
     void getCurrentWindow()
       .onCloseRequested(async (e) => {
@@ -328,8 +355,7 @@ export function App({
       disposed = true;
       clearTimeout(timer);
       stops.forEach((s) => s());
-      window.removeEventListener("globalcontact-agent-toggle", toggleAgent);
-      window.removeEventListener("keydown", key);
+        window.removeEventListener("keydown", key);
     };
   }, [fail, refresh]);
   // Set when the rows were just loaded together with an import's result, so the refresh that
@@ -434,7 +460,6 @@ export function App({
     setAgentRecent([]);
     setAgentSuggestion(null);
     setAgentWork({});
-    setAgentTask(null);
     setListFocus("");
     setPeopleSelection([]);
     setCurrentList("");
@@ -848,18 +873,6 @@ export function App({
               {t("Save")}
             </button>
           )}
-          {root && (
-            <button
-              className={`btn ghost ${agentOpen ? "on" : ""}`}
-              aria-pressed={agentOpen}
-              title="Agent · ⌘ / Ctrl+J"
-              onClick={() => setAgentOpen((o) => !o)}
-            >
-              <Icon name="terminal" />
-              Agent
-              <Kbd>⌘J</Kbd>
-            </button>
-          )}
         </header>
         {error && !draft && (
           <div role="alert" className="banner error">
@@ -1179,33 +1192,6 @@ export function App({
           </div>
         </div>
       </section>
-      {root && (
-        <AgentDock
-          key={root}
-          root={root}
-          visible={agentOpen}
-          close={() => setAgentOpen(false)}
-          contact={selected}
-          contactName={contactName}
-          document={agentDocument || notePath || (view === "table" ? "contacts.ktable" : "")}
-          version={version}
-          openDocument={openAgentDocument}
-          documentPath={agentDocument}
-          documentBusy={!!busy}
-          defaultAgent={config.defaultAgent}
-          view={view}
-          list={view === "lists" ? currentList : ""}
-          draft={draft?.path || ""}
-          selection={view === "people" ? peopleSelection : []}
-          // A site with one project: the Agent works in it, not in every project of the workspace.
-          projectScope={scope || (site?.projects.length === 1 ? site.host : "")}
-          names={Object.fromEntries(rows.map((r) => [r.values.Slug, r.values.Name]))}
-          focusSession={agentFocus}
-          show={showAgentResult}
-          onSessionCount={setAgentSessions}
-          request={agentTask}
-        />
-      )}
       {root && (
         <CommandPalette
           open={palette}

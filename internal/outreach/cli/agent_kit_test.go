@@ -336,7 +336,8 @@ func TestAgentSessionsUseTheMCPBridge(t *testing.T) {
 func TestMCPCommandNeedsTheApp(t *testing.T) {
 	var out, errs bytes.Buffer
 	t.Setenv("OUTREACHDEX_MCP_ENDPOINT", "")
-	if code := mcpServe([]string{"--workspace", "/tmp/x"}, strings.NewReader(""), &out, &errs); code != 2 || !strings.Contains(errs.String(), "Start the Agent from SiteMoment") {
+	t.Setenv("SITEMOMENT_DATA_DIR", t.TempDir()) // no running app's connect file
+	if code := mcpServe([]string{"--workspace", "/tmp/x"}, strings.NewReader(""), &out, &errs); code != 2 || !strings.Contains(errs.String(), "SiteMoment isn't running") {
 		t.Errorf("no endpoint: %d %s", code, errs.String())
 	}
 	dir := t.TempDir()
@@ -378,7 +379,7 @@ func TestMCPCommandNeedsTheApp(t *testing.T) {
 	if len(wrong) != 5 {
 		t.Fatalf("answers %v", wrong)
 	}
-	if info := wrong[0]["result"].(map[string]any); info["protocolVersion"] != "2025-06-18" || info["serverInfo"].(map[string]any)["name"] != "outreachdex" {
+	if info := wrong[0]["result"].(map[string]any); info["protocolVersion"] != "2025-06-18" || info["serverInfo"].(map[string]any)["name"] != "sitemoment-outreach" {
 		t.Errorf("initialize %v", info)
 	}
 	if !strings.Contains(fmt.Sprint(wrong[2]["error"]), "token doesn't match") {
@@ -391,7 +392,7 @@ func TestMCPCommandNeedsTheApp(t *testing.T) {
 		t.Errorf("resources/list %v", wrong[4])
 	}
 	// The right token reaches the app, which doesn't have this folder open.
-	if call := answers(token)[3]["result"].(map[string]any); !strings.Contains(fmt.Sprint(call["content"]), "isn't open in SiteMoment") {
+	if call := answers(token)[3]["result"].(map[string]any); !strings.Contains(fmt.Sprint(call["content"]), "工作区还没有打开") {
 		t.Errorf("tools/call for a closed workspace %v", call)
 	}
 	// An ended session's token no longer reaches the app.

@@ -371,7 +371,7 @@ func (a *App) Call(ctx context.Context, root, action string, args json.RawMessag
 // readOnly are the actions that change nothing.
 var readOnly = map[string]bool{"contacts.list": true, "contact.get": true, "workspace.config": true, "import.preview": true, "chat.preview": true,
 	"contact.fields": true, "contact.history": true, "contact.merge_preview": true, "preferences.get": true, "memory.get": true, "contact.addresses": true,
-	"agent.analysis": true, "agent.activity": true, "agent.recent": true, "terminal.list": true, "terminal.read": true, "terminal.detect": true, "list.all": true, "list.get": true, "list.preview": true, "draft.list": true, "note.read": true, "documents.list": true,
+	"agent.analysis": true, "agent.activity": true, "agent.recent": true, "terminal.list": true, "terminal.read": true, "terminal.detect": true, "terminal.prompt": true, "list.all": true, "list.get": true, "list.preview": true, "draft.list": true, "note.read": true, "documents.list": true,
 	"mail.accounts": true, "mail.messages": true, "mail.test": true,
 	"source.check": true, "source.list": true, "source.people": true, "source.person": true, "source.identity": true}
 
@@ -493,6 +493,7 @@ func (a *App) Close() {
 	}
 	a.closing = true
 	a.life.Unlock()
+	a.closeExternal()
 	a.cancel()
 	a.terminals.shutdown()
 	finished := make(chan struct{})

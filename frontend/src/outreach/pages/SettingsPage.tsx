@@ -1,8 +1,10 @@
 import { invoke, confirm } from "../app/native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ProviderMark, QuickMailSetup, providerForHost } from "../components/MailProviders";
-import { AssistantOptions, Icon, InstallHint, Tag, type Assistants } from "../components/ui";
+import { Icon, Tag, type Assistants } from "../components/ui";
 import { appVersion } from "../app/updates";
+import { copyText } from "../app/clipboard";
+import { SystemService } from "../../../bindings/github.com/sitemoment/sitemoment-desktop/internal/outreach/services";
 import { setPrefs, usePrefs } from "../app/prefs";
 import type { V, Work } from "../app/domain";
 import { t, lang, languages, setLang, type Lang } from "../app/i18n";
@@ -111,38 +113,8 @@ export function SettingsPage({
 
       <section className="settings-section">
         <header>
-          <h2>{t("Assistant")}</h2>
-          <p>{t("Uses the Claude Code or Codex you're signed in to. On first use, sign in from the terminal.")}</p>
+          <h2>{t("Outreach")}</h2>
         </header>
-        <div className="setting-row">
-          <span className="lab">{t("Default assistant")}</span>
-          <select aria-label={t("Default assistant")} value={config.defaultAgent || "claude"} onChange={(e) => setConfig({ ...config, defaultAgent: e.target.value })}>
-            <AssistantOptions agents={agents} value={config.defaultAgent || "claude"} />
-          </select>
-          {["claude", "codex"].map((kind) => (
-            <Tag key={kind} tone={agents[kind]?.available ? "green" : "gray"}>
-              {kind === "claude" ? "Claude Code" : "Codex"} {agents[kind]?.available ? t("Detected") : t("Not found")}
-            </Tag>
-          ))}
-        </div>
-        {!!agents.claude?.commands?.length && (
-          <div className="setting-row">
-            <span className="lab">{t("Claude Code accounts")}</span>
-            {agents.claude.commands.map((c) => (
-              <Tag key={c.id} tone="green">
-                <span title={c.program}>{c.name}</span>
-              </Tag>
-            ))}
-            <span className="muted">{t("Each command runs with its own account. Choose one per session in the Agent panel.")}</span>
-          </div>
-        )}
-        {["claude", "codex"]
-          .filter((kind) => agents[kind] && !agents[kind].available)
-          .map((kind) => (
-            <div className="setting-row" key={kind}>
-              <InstallHint agent={kind} />
-            </div>
-          ))}
         <div className="setting-row">
           <span className="lab">{t("Follow-up reminder")}</span>
           <input
@@ -158,34 +130,6 @@ export function SettingsPage({
           <input type="checkbox" aria-label={t("Pause all sending")} checked={!!config.sendingPaused} onChange={(e) => setConfig({ ...config, sendingPaused: e.target.checked })} />
           {t("Pause all sending (email sends and “Mark as sent” are refused; drafts can still be edited and approved)")}
         </label>
-        <details className="advanced">
-          <summary>{t("Advanced · custom assistant programs")}</summary>
-          {["claude", "codex"].map((kind) => (
-            <div className="form-grid" key={kind}>
-              <label>
-                {t("{kind} interactive CLI path", { kind })}
-                <input
-                  value={config.terminal?.[kind] || ""}
-                  placeholder={t("Auto-detect local install")}
-                  onChange={(e) => setConfig({ ...config, terminal: { ...config.terminal, [kind]: e.target.value } })}
-                />
-              </label>
-            </div>
-          ))}
-          <div className="form-grid">
-            <label>
-              {t("Other Claude Code commands, one per account (one per line)")}
-              <textarea
-                rows={3}
-                value={(config.terminal?.claude_commands || []).join("\n")}
-                placeholder={t("A command name or path, e.g. claude-work. claude1, claude2… are found automatically.")}
-                onChange={(e) =>
-                  setConfig({ ...config, terminal: { ...config.terminal, claude_commands: e.target.value.split("\n") } })
-                }
-              />
-            </label>
-          </div>
-        </details>
         <div className="setting-actions">
           <button className="btn primary" disabled={!edited} onClick={() => void save(config).then((ok) => ok && setEdited(null))}>
             {t("Save settings")}
@@ -194,6 +138,8 @@ export function SettingsPage({
           <span className="faint small">{t("Table AI fields use your Claude Code in a one-off session without tools.")}</span>
         </div>
       </section>
+
+      <ClaudeCode />
 
       {root && <MailSettings key={root} root={root} accounts={accounts} call={call} work={work} refresh={refresh} guide={mailGuide} fail={fail} />}
 
@@ -523,6 +469,38 @@ function MailSettings({
       </div>
       </>
       )}
+    </section>
+  );
+}
+
+/** The Agent is the person's own Claude Code, connected to 外联's MCP tools with one command. */
+function ClaudeCode() {
+  const [command, setCommand] = useState("");
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    void Promise.resolve(SystemService.MCPCommand()).then(setCommand, () => undefined);
+  }, []);
+  return (
+    <section className="settings-section">
+      <header>
+        <h2>Claude Code</h2>
+        <p>{t("The Agent is your own Claude Code: run this once in a terminal, and Claude Code can read and write 外联's contacts, notes and drafts (it can't send) while SiteMoment is open. The buttons that ask the Agent copy the task for you to paste into Claude Code.")}</p>
+      </header>
+      <div className="setting-row">
+        <code className="grow" style={{ userSelect: "all", wordBreak: "break-all" }}>{command || "…"}</code>
+        <button
+          className="btn"
+          disabled={!command}
+          onClick={() =>
+            void copyText(command).then(() => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 2000);
+            })
+          }
+        >
+          {copied ? t("Copied") : t("Copy")}
+        </button>
+      </div>
     </section>
   );
 }
