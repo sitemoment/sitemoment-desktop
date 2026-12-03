@@ -29,6 +29,7 @@ import (
 	"github.com/sitemoment/sitemoment-desktop/internal/mxdpsync"
 	"github.com/sitemoment/sitemoment-desktop/internal/netproxy"
 	outreachcli "github.com/sitemoment/sitemoment-desktop/internal/outreach/cli"
+	outreachversion "github.com/sitemoment/sitemoment-desktop/internal/outreach/version"
 	"github.com/sitemoment/sitemoment-desktop/internal/paths"
 	"github.com/sitemoment/sitemoment-desktop/internal/rank"
 	"github.com/sitemoment/sitemoment-desktop/internal/ratelimit"
@@ -87,6 +88,7 @@ func main() {
 	// `outreach mcp` is the 外联 Agent's MCP server (the app runs it in the Agent's terminal);
 	// `outreach source check` checks a GCSP source.
 	if len(os.Args) > 1 && os.Args[1] == "outreach" {
+		outreachversion.App = version
 		if ran, code := outreachcli.Run(os.Args[2:], os.Stdout, os.Stderr); ran {
 			os.Exit(code)
 		}

@@ -19,6 +19,7 @@ import (
 
 	"github.com/sitemoment/sitemoment-desktop/internal/outreach/app"
 	"github.com/sitemoment/sitemoment-desktop/internal/outreach/gcsp"
+	"github.com/sitemoment/sitemoment-desktop/internal/outreach/service"
 	"github.com/sitemoment/sitemoment-desktop/internal/outreach/version"
 	"github.com/sitemoment/sitemoment-desktop/internal/paths"
 )
@@ -77,7 +78,15 @@ func mcpServe(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 				"instructions": "These are the tools of SiteMoment 外联 (one-to-one outreach): its workspace is SiteMoment's, not your working directory, so read and change it only through these tools. Manage contacts and drafts. For a new request about the current person, call context.get once and pin the returned contact for the task. Explicitly named contacts take precedence. mail.accounts and mail.sync synchronize connected incoming mailboxes, never send. No sending tool exists. Report progress and completion with task.report; show results to the user with ui.open. Use dossier.write_section only for the agent-owned sections. The table_* tools act on contacts.ktable."}
 		case "ping":
 			result = map[string]any{}
-		case "tools/list", "tools/call":
+		case "tools/list":
+			// The tools are the same for every workspace: answered here, so a client lists them
+			// at once, whatever the app is busy with (or whether it runs).
+			if tools, ok := localTools(); ok {
+				result = map[string]any{"tools": tools}
+				break
+			}
+			result, err = forward(endpoint, token, map[string]any{"method": msg.Method, "params": msg.Params, "workspace": *workspace, "session": session})
+		case "tools/call":
 			result, err = forward(endpoint, token, map[string]any{"method": msg.Method, "params": msg.Params, "workspace": *workspace, "session": session})
 		default:
 			err = fmt.Errorf("Unsupported MCP method: %s", msg.Method)
@@ -94,6 +103,24 @@ func mcpServe(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		out.Encode(answer)
 	}
 	return 0
+}
+
+// localTools are the workspace's and the kits' tools, from the Kition bundle this program ships
+// with (SITEMOMENT_KITION_SDK, else the app bundle's Resources/kition).
+func localTools() ([]service.Tool, bool) {
+	bundle := os.Getenv("SITEMOMENT_KITION_SDK")
+	if bundle == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return nil, false
+		}
+		bundle = filepath.Join(filepath.Dir(exe), "..", "Resources", "kition")
+	}
+	kit, err := service.KitTools(bundle)
+	if err != nil {
+		return nil, false
+	}
+	return append(service.WorkspaceTools(), kit...), true
 }
 
 // readConnect reads the connect file the running app leaves in its data folder.
