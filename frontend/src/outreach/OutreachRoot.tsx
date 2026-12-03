@@ -3,7 +3,9 @@
 // another page shows, so editors and Agent terminals keep running.
 import { useEffect, useState } from "react";
 import "./app/prefs";
-import { App, type OutreachSite } from "./app/App";
+import { App, type OutreachPage, type OutreachSite, type OutreachState } from "./app/App";
+
+export type { OutreachPage, OutreachState };
 import { outreachStatus } from "./app/native";
 import { locale } from "./app/i18n";
 import "./styles/theme.css";
@@ -16,10 +18,14 @@ export default function OutreachRoot({
   active,
   site,
   onProjectCreated,
+  request,
+  onState,
 }: {
   active: boolean;
   site: OutreachSite | null;
   onProjectCreated: (host: string, project: string) => Promise<void>;
+  request?: { page: OutreachPage; id: number };
+  onState?: (state: OutreachState) => void;
 }) {
   const [status, setStatus] = useState<Status | null>(null);
   useEffect(() => {
@@ -43,7 +49,7 @@ export default function OutreachRoot({
     );
   return (
     <div className="odx" lang={locale}>
-      <App active={active} site={site} onProjectCreated={onProjectCreated} />
+      <App active={active} site={site} onProjectCreated={onProjectCreated} request={request} onState={onState} />
     </div>
   );
 }

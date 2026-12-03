@@ -1163,5 +1163,6 @@
   "Outreach": "外联",
   "The Agent is your own Claude Code: run this once in a terminal, and Claude Code can read and write 外联's contacts, notes and drafts (it can't send) while SiteMoment is open. The buttons that ask the Agent copy the task for you to paste into Claude Code.": "Agent 就是你自己的 Claude Code：在终端里运行一次下面的命令，之后只要 SiteMoment 开着，Claude Code 就能读写外联的联系人、笔记和草稿（不能发送）。页面上「让 Agent…」的按钮会把任务复制下来，粘贴到 Claude Code 里即可。",
   "Preparing the task…": "正在准备任务…",
-  "The task is copied: paste it into Claude Code (connected in Settings → Claude Code).": "任务已复制：粘贴到 Claude Code 里（连接方法见 设置 → Claude Code）。"
+  "The task is copied: paste it into Claude Code (connected in Settings → Claude Code).": "任务已复制：粘贴到 Claude Code 里（连接方法见 设置 → Claude Code）。",
+  "Contacts, notes, drafts and mail are plain files in SiteMoment's data folder.": "联系人、人物笔记、草稿和邮件都是 SiteMoment 数据目录里的普通文件。"
 }

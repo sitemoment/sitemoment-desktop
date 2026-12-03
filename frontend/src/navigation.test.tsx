@@ -93,7 +93,7 @@ it("replaces a tab, selects existing tabs, supports keyboard switching and keeps
   await chooseSite("heartie.net"); expect(host.querySelectorAll('[role="tab"]')).toHaveLength(2);
   await key("w", { metaKey: true }); await key("w", { metaKey: true });
   expect(host.querySelectorAll('[role="tab"]')).toHaveLength(1); expect(tab("全部站点")).toBeTruthy();
-  expect(host.querySelector('[aria-label="主导航"]')?.textContent).toBe("◧概览✉外联");
+  expect(host.querySelector('[aria-label="主导航"]')?.textContent).toBe("◧概览✉外联今日人名单");
   expect(active().querySelector('[data-agent="all"]')).toBeTruthy();
 });
 

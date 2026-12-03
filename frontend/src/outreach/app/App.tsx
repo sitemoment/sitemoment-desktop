@@ -9,11 +9,9 @@ import { TodayPage } from "../pages/TodayPage";
 import { PeoplePage } from "../pages/PeoplePage";
 import { PersonPage } from "../pages/PersonPage";
 import { MailPage } from "../pages/MailPage";
-import { SettingsPage } from "../pages/SettingsPage";
 import { SourcesPage } from "../pages/SourcesPage";
 import { ListsPage } from "../pages/ListsPage";
 import { HelpPage, helpArticles } from "../pages/HelpPage";
-import { Sidebar } from "./Sidebar";
 import { ChatImportDialog, ImportChooser, ImportDialog, TemplatePicker, type ImportKind, type Template } from "../components/WorkspaceDialogs";
 import { MergeDialog } from "../components/MergeDialog";
 import { ProjectMaterials } from "../components/ProjectMaterials";
@@ -49,14 +47,24 @@ export type OutreachSite = { host: string; projects: string[] };
 /** The outreach page. `active` is false while SiteMoment shows another page: the page stays
  * mounted (editors, terminals) but leaves the keyboard alone. With `site` it shows only that
  * site's people (its projects' contacts); without, the whole workspace. */
+/** The pages SiteMoment's menu shows under 外联. */
+export type OutreachPage = "today" | "people" | "lists";
+/** What SiteMoment's menu shows of the page: where it is and the counts beside 今日 and 人. */
+export type OutreachState = { view: View; today: number; people: number };
+
 export function App({
   active = true,
   site = null,
   onProjectCreated,
+  request,
+  onState,
 }: {
   active?: boolean;
   site?: OutreachSite | null;
   onProjectCreated?: (host: string, project: string) => Promise<void>;
+  /** A page SiteMoment's menu asked for; id changes with every click. */
+  request?: { page: OutreachPage; id: number };
+  onState?: (state: OutreachState) => void;
 }) {
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -118,7 +126,6 @@ export function App({
   const agentOpen = false;
   const setAgentOpen = (_: boolean | ((open: boolean) => boolean)) => {};
   const [agentDocument, setAgentDocument] = useState("");
-  const agentSessions = 0;
   // What the Agent can see beyond the current person (MCP context.get), and what it reports back.
   const [agentRecent, setAgentRecent] = useState<V[]>([]);
   // Known email addresses of the open draft's person, for the recipient check.
@@ -736,11 +743,14 @@ export function App({
     scopedRows.filter(awaitsReply).length +
     scopedRows.filter(stale).length +
     scopedDrafts.filter((d) => ["draft", "approved", "uncertain"].includes(d.metadata.status)).length;
-  const projectList = {
-    items: projects.map((name) => ({ name, count: rows.filter((r) => projectOf(r) === name).length })),
-    all: rows.length,
-    none: unassigned,
-  };
+  // SiteMoment's menu: the page it asks for, and what it shows of this one.
+  useEffect(() => {
+    if (request) void navigate(request.page);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request?.id]);
+  useEffect(() => {
+    onState?.({ view, today: pendingToday, people: scopedRows.length });
+  }, [onState, view, pendingToday, scopedRows.length]);
   const scopeLabel =
     !site && projects.length > 0 && (view === "today" || view === "people") ? (
       <span className="scope">
@@ -792,35 +802,7 @@ export function App({
 
   return (
     <main className={`app ${agentOpen && root ? "with-agent" : ""}`}>
-      <Sidebar
-        root={root}
-        view={view}
-        busy={!!busy}
-        counts={{ today: pendingToday, people: scopedRows.length, sources: sources.reduce((n, s) => n + (s.counts?.pending || 0), 0) }}
-        projects={projectList}
-        scope={scope}
-        setScope={setScope}
-        newProject={() => {
-          setError("");
-          setNewProject(true);
-        }}
-        openBrief={openBrief}
-        openMaterials={() => {
-          setError("");
-          setMaterials(true);
-        }}
-        agentOpen={agentOpen}
-        siteMode={!!site}
-        agentSessions={agentSessions}
-        navigate={(v) => void navigate(v)}
-        toggleAgent={() => setAgentOpen((o) => !o)}
-        choose={(create) => void choose(create)}
-        reveal={revealWorkspace}
-        copyPath={copyWorkspacePath}
-        openSearch={() => setPalette(true)}
-        update=""
-        restart={() => {}}
-      />
+      {/* No sidebar of its own: SiteMoment's menu has 今日 / 人 / 名单 under 外联. */}
       <section className="main">
         <header className="topbar">
           <div className="crumb">
@@ -1163,32 +1145,6 @@ export function App({
               openDocument={(path) => void openAgentDocument(path)}
             />
           )}
-          {/* Settings stay mounted so an unfinished mailbox form survives switching pages. */}
-          <div className={view === "settings" ? "" : "hidden"}>
-            <SettingsPage
-              root={root}
-              visible={view === "settings"}
-              version={version}
-              config={config}
-              agents={agents}
-              accounts={accounts}
-              mailGuide={mailGuide}
-              call={call}
-              work={work}
-              refresh={refresh}
-              fail={fail}
-              notify={setNotice}
-              save={(next) =>
-                work(t("Saving settings…"), async () => {
-                  await call("settings.save", next);
-                  const data = await call<V>("settings.get");
-                  setConfig(data.config);
-                  setAgents(data.agents);
-                  setNotice(t("Settings saved"));
-                })
-              }
-            />
-          </div>
         </div>
       </section>
       {root && (
@@ -1202,10 +1158,6 @@ export function App({
               ["today", t("Today"), "today"],
               ["people", t("People"), "people"],
               ["lists", t("Lists"), "list"],
-              ["mail", t("Mail"), "mail"],
-              ["sources", t("Sources"), "link"],
-              ["settings", t("Settings"), "settings"],
-              ["help", t("Help"), "help"],
             ] as [View, string, string][]
           ).map(([v, title, icon]): Command => ({ id: `v:${v}`, group: t("Pages"), title, icon, run: () => void navigate(v) }))}
           actions={[

@@ -44,6 +44,13 @@ import type {
 // every tab (it holds the kit editors and the Agent's terminals): it loads on first use, then
 // stays mounted, hidden while another page shows, and shows the active tab's site.
 const OutreachRoot = lazy(() => import("./outreach/OutreachRoot"));
+/** The pages under 外联 in the menu (the outreach module has no sidebar of its own). */
+const outreachPages = [
+  ["today", "今日"],
+  ["people", "人"],
+  ["lists", "名单"],
+] as const;
+type OutreachPage = (typeof outreachPages)[number][0];
 
 export default function App() {
   const [account, setAccount] = useState<Account | null>(null);
@@ -62,6 +69,10 @@ export default function App() {
   const [collectorsOpen, setCollectorsOpen] = useState(false);
   const outreach = tab.page === "outreach" && !collectorsOpen;
   const [outreachMounted, setOutreachMounted] = useState(false);
+  const [outreachRequest, setOutreachRequest] = useState<{ page: OutreachPage; id: number }>();
+  const [outreachState, setOutreachState] = useState<{ view: string; today: number; people: number }>();
+  // A person's page belongs under 人.
+  const outreachCurrent = outreachState?.view === "person" || outreachState?.view === "table" ? "people" : outreachState?.view;
   useEffect(() => {
     if (outreach) setOutreachMounted(true);
   }, [outreach]);
@@ -463,7 +474,30 @@ export default function App() {
                   )}
                   {page === "tasks" && <TaskBadge siteId={site?.id} />}
                 </button>
-              ))}
+              )).flatMap((button, i) => {
+                const page = (tab.kind === "all" ? allPages : sitePages)[i][0];
+                if (page !== "outreach") return [button];
+                // 今日 / 人 / 名单 under 外联.
+                return [
+                  button,
+                  ...outreachPages.map(([sub, label]) => (
+                    <button
+                      key={`outreach-${sub}`}
+                      className="sub"
+                      aria-current={outreach && outreachCurrent === sub ? "page" : undefined}
+                      onClick={() => {
+                        setCollectorsOpen(false);
+                        updateTab(tab.id, { page: "outreach" });
+                        setOutreachRequest((r) => ({ page: sub, id: (r?.id ?? 0) + 1 }));
+                      }}
+                    >
+                      {label}
+                      {sub === "today" && !!outreachState?.today && <small>{outreachState.today}</small>}
+                      {sub === "people" && outreachState && <small>{outreachState.people}</small>}
+                    </button>
+                  )),
+                ];
+              })}
             </nav>
             <div className="side-global">
               <button
@@ -602,6 +636,8 @@ export default function App() {
                 >
                   <OutreachRoot
                     active={outreach && !settings}
+                    request={outreachRequest}
+                    onState={setOutreachState}
                     onProjectCreated={async (host, project) => {
                       const byHost = await api.outreachProjects();
                       const list = byHost[host] ?? [];

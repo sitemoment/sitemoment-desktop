@@ -18,6 +18,7 @@ import type { Account, Connection, Info, Site } from "../types";
 export const settingCategories = [
   "账号",
   "数据源账号",
+  "外联",
   "邮箱",
   "站点",
   "AI 模型",
@@ -32,6 +33,7 @@ export type SettingsCategory = (typeof settingCategories)[number];
 
 // 外联's mailboxes: SiteMoment-wide, loaded with the outreach module's code and styles.
 const MailSettingsRoot = lazy(() => import("../outreach/MailSettingsRoot"));
+const OutreachSettingsRoot = lazy(() => import("../outreach/OutreachSettingsRoot"));
 
 export function GlobalSettings(props: {
   account: Account | null;
@@ -445,6 +447,11 @@ export function GlobalSettings(props: {
           )}
           {dialog}
           {siteDialog}
+          {category === "外联" && (
+            <Suspense fallback={<p className="src-note">正在读取外联设置…</p>}>
+              <OutreachSettingsRoot />
+            </Suspense>
+          )}
           {category === "邮箱" && (
             <Suspense fallback={<p className="src-note">正在读取邮箱…</p>}>
               <MailSettingsRoot />
