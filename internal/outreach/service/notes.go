@@ -288,7 +288,7 @@ func (s *Service) Analysis(ctx context.Context, slug string) (map[string]any, er
 	out := map[string]any{"path": path, "text": text, "at": nil, "session": nil}
 	var at int64
 	var session string
-	if s.DB.QueryRow(`SELECT at, session FROM agent_activity WHERE workspace = ? AND tool = 'dossier.write_section' AND contact = ? AND ok = 1 ORDER BY id DESC LIMIT 1`,
+	if s.DB.QueryRow(`SELECT at, session FROM outreach_agent_activity WHERE workspace = ? AND tool = 'dossier.write_section' AND contact = ? AND ok = 1 ORDER BY id DESC LIMIT 1`,
 		s.Workspace.Root, slug).Scan(&at, &session) == nil {
 		out["at"], out["session"] = at, session
 	}

@@ -93,12 +93,22 @@ type Workspace struct {
 	lock *os.File
 }
 
+// New is an app with a database file of its own in data (tests and tools).
 func New(data, bundle string, emit func(string, any)) (*App, error) {
 	if err := os.MkdirAll(data, 0o700); err != nil {
 		return nil, err
 	}
 	db, err := store.Open(filepath.Join(data, "outreachdex.sqlite"))
 	if err != nil {
+		return nil, err
+	}
+	return NewWith(data, bundle, db, emit)
+}
+
+// NewWith is an app on db: SiteMoment's database (store.Shared), whose outreach_* tables it
+// uses. data keeps the kit packages and the managed workspace.
+func NewWith(data, bundle string, db *store.DB, emit func(string, any)) (*App, error) {
+	if err := os.MkdirAll(data, 0o700); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -171,11 +181,11 @@ func (a *App) recover(ws *Workspace) error {
 		return err
 	}
 	root := ws.Workspace.Root
-	if _, err := a.DB.Exec(`UPDATE terminals SET status = 'stopped' WHERE workspace = ? AND status = 'running'`, root); err != nil {
+	if _, err := a.DB.Exec(`UPDATE outreach_terminals SET status = 'stopped' WHERE workspace = ? AND status = 'running'`, root); err != nil {
 		return err
 	}
 	before := time.Now().AddDate(0, 0, -terminalOutputDays).UnixMilli()
-	_, err := a.DB.Exec(`DELETE FROM terminal_output WHERE session IN (SELECT id FROM terminals WHERE workspace = ? AND status != 'running' AND created_at < ?)`, root, before)
+	_, err := a.DB.Exec(`DELETE FROM outreach_terminal_output WHERE session IN (SELECT id FROM outreach_terminals WHERE workspace = ? AND status != 'running' AND created_at < ?)`, root, before)
 	return err
 }
 

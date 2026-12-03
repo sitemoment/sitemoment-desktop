@@ -16,10 +16,10 @@ func WorkspaceUserID(root string) int64 {
 }
 
 // workspaceTables are the tables keyed by a workspace's root.
-var workspaceTables = []string{"approvals", "sent_receipts", "agent_sessions", "analysis_queue", "terminals", "sources", "list_items", "outreach_sends", "agent_activity"}
+var workspaceTables = []string{"outreach_approvals", "outreach_sent_receipts", "outreach_agent_sessions", "outreach_analysis_queue", "outreach_terminals", "outreach_sources", "outreach_list_items", "outreach_sends", "outreach_agent_activity"}
 
 // mailTables are the tables keyed by WorkspaceUserID.
-var mailTables = []string{"connections", "workflows", "sync_runs"}
+var mailTables = []string{"outreach_connections", "outreach_workflows", "outreach_sync_runs"}
 
 // MoveWorkspace makes what the database keeps of the workspace at root from (mailboxes,
 // sources, terminals, lists, approvals, settings) belong to the workspace at root to, after its
@@ -41,7 +41,7 @@ func (db *DB) MoveWorkspace(from, to string) error {
 		}
 	}
 	// Settings keyed by the root ("source-language:<root>:<source>").
-	rows, err := tx.Query(`SELECT key FROM settings WHERE key LIKE ?`, "%:"+from+":%")
+	rows, err := tx.Query(`SELECT key FROM outreach_settings WHERE key LIKE ?`, "%:"+from+":%")
 	if err != nil {
 		return err
 	}
@@ -56,11 +56,11 @@ func (db *DB) MoveWorkspace(from, to string) error {
 	}
 	rows.Close()
 	for _, k := range keys {
-		if _, err := tx.Exec(`UPDATE OR REPLACE settings SET key = ? WHERE key = ?`, strings.Replace(k, ":"+from+":", ":"+to+":", 1), k); err != nil {
+		if _, err := tx.Exec(`UPDATE OR REPLACE outreach_settings SET key = ? WHERE key = ?`, strings.Replace(k, ":"+from+":", ":"+to+":", 1), k); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.Exec(`INSERT INTO settings(key, value) VALUES('last_workspace', json_quote(?)) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, to); err != nil {
+	if _, err := tx.Exec(`INSERT INTO outreach_settings(key, value) VALUES('last_workspace', json_quote(?)) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, to); err != nil {
 		return err
 	}
 	return tx.Commit()

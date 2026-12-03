@@ -253,7 +253,7 @@ func TestSendDraft(t *testing.T) {
 	s.Docs.Unregister(held, "editor")
 	s.Docs.Emit = emit
 	var receipts int
-	s.DB.QueryRow(`SELECT COUNT(*) FROM sent_receipts WHERE workspace = ? AND path = ?`, s.Workspace.Root, held).Scan(&receipts)
+	s.DB.QueryRow(`SELECT COUNT(*) FROM outreach_sent_receipts WHERE workspace = ? AND path = ?`, s.Workspace.Root, held).Scan(&receipts)
 	if receipts != 0 {
 		t.Errorf("%d send records for a draft that wasn't sent", receipts)
 	}
@@ -337,7 +337,7 @@ func TestSyncMovesPastTooLargeMessages(t *testing.T) {
 		t.Errorf("mailbox %+v cursor %+v", m, m.cursor)
 	}
 	var problem string
-	s.DB.QueryRow(`SELECT last_error FROM sync_items WHERE workflow_id = ? AND uid = 2 AND status = 'failed'`, id).Scan(&problem)
+	s.DB.QueryRow(`SELECT last_error FROM outreach_sync_items WHERE workflow_id = ? AND uid = 2 AND status = 'failed'`, id).Scan(&problem)
 	if !strings.Contains(problem, "too large") {
 		t.Errorf("recorded %q", problem)
 	}

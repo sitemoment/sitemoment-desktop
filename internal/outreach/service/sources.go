@@ -53,7 +53,7 @@ func scanSource(row interface{ Scan(...any) error }) (source, error) {
 }
 
 func (s *Service) source(id string) (source, error) {
-	src, err := scanSource(s.DB.QueryRow(`SELECT `+sourceColumns+` FROM sources WHERE id = ? AND workspace = ?`, id, s.Workspace.Root))
+	src, err := scanSource(s.DB.QueryRow(`SELECT `+sourceColumns+` FROM outreach_sources WHERE id = ? AND workspace = ?`, id, s.Workspace.Root))
 	if errors.Is(err, sql.ErrNoRows) {
 		return src, errors.New("Source not found. It may have been deleted.")
 	}
@@ -61,7 +61,7 @@ func (s *Service) source(id string) (source, error) {
 }
 
 func (s *Service) sources() ([]source, error) {
-	rows, err := s.DB.Query(`SELECT `+sourceColumns+` FROM sources WHERE workspace = ? ORDER BY created_at`, s.Workspace.Root)
+	rows, err := s.DB.Query(`SELECT `+sourceColumns+` FROM outreach_sources WHERE workspace = ? ORDER BY created_at`, s.Workspace.Root)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +135,7 @@ func (s *Service) AddSource(ctx context.Context, in Args) (map[string]any, error
 		return nil, err
 	}
 	var existing string
-	if s.DB.QueryRow(`SELECT id FROM sources WHERE workspace = ? AND source_key = ?`, s.Workspace.Root, manifest.Source.ID).Scan(&existing) == nil {
+	if s.DB.QueryRow(`SELECT id FROM outreach_sources WHERE workspace = ? AND source_key = ?`, s.Workspace.Root, manifest.Source.ID).Scan(&existing) == nil {
 		return nil, fmt.Errorf("This workspace is already connected to source %s (%s).", manifest.Source.Name, manifest.Source.ID)
 	}
 	interval := int64(60)
@@ -149,7 +149,7 @@ func (s *Service) AddSource(ctx context.Context, in Args) (map[string]any, error
 	}
 	b, _ := json.Marshal(manifest)
 	now := nowMillis()
-	if _, err := s.DB.Exec(`INSERT INTO sources(id, workspace, source_key, name, base_url, header, secret, manifest, interval_minutes, next_sync_at, created_at)
+	if _, err := s.DB.Exec(`INSERT INTO outreach_sources(id, workspace, source_key, name, base_url, header, secret, manifest, interval_minutes, next_sync_at, created_at)
 		VALUES(?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)`, id, s.Workspace.Root, manifest.Source.ID, manifest.Source.Name, base, header, string(b), interval, now+interval*60_000, now); err != nil {
 		return nil, err
 	}
@@ -158,13 +158,13 @@ func (s *Service) AddSource(ctx context.Context, in Args) (map[string]any, error
 
 // DeleteSource disconnects a source; what it synced stays in the workspace.
 func (s *Service) DeleteSource(id string) (bool, error) {
-	res, err := s.DB.Exec(`DELETE FROM sources WHERE id = ? AND workspace = ?`, id, s.Workspace.Root)
+	res, err := s.DB.Exec(`DELETE FROM outreach_sources WHERE id = ? AND workspace = ?`, id, s.Workspace.Root)
 	if err != nil {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
 	if n > 0 {
-		s.DB.Exec(`DELETE FROM source_cursors WHERE source = ?`, id)
+		s.DB.Exec(`DELETE FROM outreach_source_cursors WHERE source = ?`, id)
 		s.Mail.Secrets.Delete("source/" + id)
 	}
 	return n > 0, nil
@@ -176,7 +176,7 @@ func (s *Service) ResetSource(id string) error {
 	if _, err := s.source(id); err != nil {
 		return err
 	}
-	_, err := s.DB.Exec(`DELETE FROM source_cursors WHERE source = ?`, id)
+	_, err := s.DB.Exec(`DELETE FROM outreach_source_cursors WHERE source = ?`, id)
 	return err
 }
 
@@ -215,7 +215,7 @@ func (s *Service) Sources(ctx context.Context) ([]map[string]any, error) {
 			started                               int64
 			finished                              sql.NullInt64
 		}
-		if s.DB.QueryRow(`SELECT status, people, events, linked, pending, skipped, error, started_at, finished_at FROM source_runs WHERE source = ? ORDER BY started_at DESC LIMIT 1`, src.id).
+		if s.DB.QueryRow(`SELECT status, people, events, linked, pending, skipped, error, started_at, finished_at FROM outreach_source_runs WHERE source = ? ORDER BY started_at DESC LIMIT 1`, src.id).
 			Scan(&run.status, &run.people, &run.events, &run.linked, &run.pending, &run.skip, &run.error, &run.started, &run.finished) == nil {
 			last := map[string]any{"status": run.status, "people": run.people, "events": run.events, "linked": run.linked, "pending": run.pending, "skipped": run.skip,
 				"error": run.error, "started_at": run.started, "finished_at": nil}
@@ -252,16 +252,16 @@ func (s *Service) SetSourceLanguage(key, language string) (map[string]any, error
 
 func (s *Service) cursor(id, stream string) string {
 	var c string
-	s.DB.QueryRow(`SELECT cursor FROM source_cursors WHERE source = ? AND stream = ?`, id, stream).Scan(&c)
+	s.DB.QueryRow(`SELECT cursor FROM outreach_source_cursors WHERE source = ? AND stream = ?`, id, stream).Scan(&c)
 	return c
 }
 
 func (s *Service) saveCursor(id, stream string, cursor *string) error {
 	if cursor == nil {
-		_, err := s.DB.Exec(`DELETE FROM source_cursors WHERE source = ? AND stream = ?`, id, stream)
+		_, err := s.DB.Exec(`DELETE FROM outreach_source_cursors WHERE source = ? AND stream = ?`, id, stream)
 		return err
 	}
-	_, err := s.DB.Exec(`INSERT INTO source_cursors(source, stream, cursor) VALUES(?, ?, ?) ON CONFLICT(source, stream) DO UPDATE SET cursor = excluded.cursor`, id, stream, *cursor)
+	_, err := s.DB.Exec(`INSERT INTO outreach_source_cursors(source, stream, cursor) VALUES(?, ?, ?) ON CONFLICT(source, stream) DO UPDATE SET cursor = excluded.cursor`, id, stream, *cursor)
 	return err
 }
 
@@ -303,15 +303,15 @@ func (s *Service) SyncSource(ctx context.Context, id string) (sourceCounts, erro
 	}
 	defer s.unlock("source:" + id)
 	run := uuid.NewString()
-	s.DB.Exec(`INSERT INTO source_runs(id, source, status, started_at) VALUES(?, ?, 'running', ?)`, run, id, nowMillis())
+	s.DB.Exec(`INSERT INTO outreach_source_runs(id, source, status, started_at) VALUES(?, ?, 'running', ?)`, run, id, nowMillis())
 	err := s.syncSource(ctx, id, &counts)
 	status, message := "completed", ""
 	if err != nil {
 		status, message = "failed", err.Error()
 	}
-	s.DB.Exec(`UPDATE source_runs SET status = ?, people = ?, events = ?, linked = ?, pending = ?, skipped = ?, error = ?, finished_at = ? WHERE id = ?`,
+	s.DB.Exec(`UPDATE outreach_source_runs SET status = ?, people = ?, events = ?, linked = ?, pending = ?, skipped = ?, error = ?, finished_at = ? WHERE id = ?`,
 		status, counts.People, counts.Events, counts.Linked, counts.Pending, counts.Skipped, message, nowMillis(), run)
-	s.DB.Exec(`UPDATE sources SET next_sync_at = ? + interval_minutes * 60000 WHERE id = ?`, nowMillis(), id)
+	s.DB.Exec(`UPDATE outreach_sources SET next_sync_at = ? + interval_minutes * 60000 WHERE id = ?`, nowMillis(), id)
 	return counts, err
 }
 
@@ -356,7 +356,7 @@ func (s *Service) syncSource(ctx context.Context, id string, counts *sourceCount
 		return fmt.Errorf("The source ID changed from %s to %s. Remove the source and connect it again.", src.key, manifest.Source.ID)
 	}
 	b, _ := json.Marshal(manifest)
-	if _, err := s.DB.Exec(`UPDATE sources SET manifest = ?, name = ? WHERE id = ?`, string(b), manifest.Source.Name, id); err != nil {
+	if _, err := s.DB.Exec(`UPDATE outreach_sources SET manifest = ?, name = ? WHERE id = ?`, string(b), manifest.Source.Name, id); err != nil {
 		return err
 	}
 	src.manifest, src.name = manifest, manifest.Source.Name
@@ -1076,7 +1076,7 @@ func (s *Service) SearchSourcePeople(ctx context.Context, in Args) (map[string]a
 
 // DueSources are the sources whose scheduled sync is due.
 func (s *Service) DueSources() ([]string, error) {
-	rows, err := s.DB.Query(`SELECT id FROM sources WHERE workspace = ? AND next_sync_at <= ?`, s.Workspace.Root, nowMillis())
+	rows, err := s.DB.Query(`SELECT id FROM outreach_sources WHERE workspace = ? AND next_sync_at <= ?`, s.Workspace.Root, nowMillis())
 	if err != nil {
 		return nil, err
 	}

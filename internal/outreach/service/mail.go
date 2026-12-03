@@ -111,7 +111,7 @@ func scheduleStatus(enabled bool) string {
 
 // Mailboxes are the workspace's incoming mailboxes.
 func (s *Service) Mailboxes() ([]Mailbox, error) {
-	rows, err := s.DB.Query(`SELECT `+mailboxColumns+` FROM workflows WHERE user_id = ? ORDER BY created_at`, s.userID())
+	rows, err := s.DB.Query(`SELECT `+mailboxColumns+` FROM outreach_workflows WHERE user_id = ? ORDER BY created_at`, s.userID())
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +128,7 @@ func (s *Service) Mailboxes() ([]Mailbox, error) {
 }
 
 func (s *Service) mailbox(id string) (Mailbox, error) {
-	m, err := scanMailbox(s.DB.QueryRow(`SELECT `+mailboxColumns+` FROM workflows WHERE user_id = ? AND id = ?`, s.userID(), id))
+	m, err := scanMailbox(s.DB.QueryRow(`SELECT `+mailboxColumns+` FROM outreach_workflows WHERE user_id = ? AND id = ?`, s.userID(), id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, errors.New("No incoming mailbox found for this workspace.")
 	}
@@ -221,7 +221,7 @@ func (s *Service) SaveMailbox(ctx context.Context, id string, input map[string]a
 	if err := s.Mail.Secrets.Set("imap/"+m.ID, password); err != nil {
 		return m, fmt.Errorf("Couldn't store the password: %w", err)
 	}
-	_, err := s.DB.Exec(`INSERT INTO workflows(id, user_id, name, connection_json, secret_json, target_json, schedule_enabled, interval_minutes, include_attachments,
+	_, err := s.DB.Exec(`INSERT INTO outreach_workflows(id, user_id, name, connection_json, secret_json, target_json, schedule_enabled, interval_minutes, include_attachments,
 		status, next_sync_at, last_error, synced_messages, cursor_uid_validity, cursor_uid, created_at, updated_at)
 		VALUES(?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, '', 0, 0, 0, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET name = excluded.name, connection_json = excluded.connection_json, schedule_enabled = excluded.schedule_enabled,
@@ -261,10 +261,10 @@ func (s *Service) DeleteMailbox(id string) error {
 	if _, err := s.mailbox(id); err != nil {
 		return err
 	}
-	if _, err := s.DB.Exec(`DELETE FROM workflows WHERE user_id = ? AND id = ?`, s.userID(), id); err != nil {
+	if _, err := s.DB.Exec(`DELETE FROM outreach_workflows WHERE user_id = ? AND id = ?`, s.userID(), id); err != nil {
 		return err
 	}
-	if _, err := s.DB.Exec(`DELETE FROM sync_items WHERE workflow_id = ?`, id); err != nil {
+	if _, err := s.DB.Exec(`DELETE FROM outreach_sync_items WHERE workflow_id = ?`, id); err != nil {
 		return err
 	}
 	return s.Mail.Secrets.Delete("imap/" + id)
@@ -321,7 +321,7 @@ func scanSMTP(row interface{ Scan(...any) error }) (SMTPAccount, error) {
 
 // SMTPAccounts are the workspace's accounts to send through.
 func (s *Service) SMTPAccounts() ([]SMTPAccount, error) {
-	rows, err := s.DB.Query(`SELECT `+smtpColumns+` FROM connections WHERE user_id = ? AND channel = 'email_smtp' ORDER BY created_at`, s.userID())
+	rows, err := s.DB.Query(`SELECT `+smtpColumns+` FROM outreach_connections WHERE user_id = ? AND channel = 'email_smtp' ORDER BY created_at`, s.userID())
 	if err != nil {
 		return nil, err
 	}
@@ -338,7 +338,7 @@ func (s *Service) SMTPAccounts() ([]SMTPAccount, error) {
 }
 
 func (s *Service) smtpAccount(id string) (SMTPAccount, error) {
-	a, err := scanSMTP(s.DB.QueryRow(`SELECT `+smtpColumns+` FROM connections WHERE user_id = ? AND channel = 'email_smtp' AND id = ?`, s.userID(), id))
+	a, err := scanSMTP(s.DB.QueryRow(`SELECT `+smtpColumns+` FROM outreach_connections WHERE user_id = ? AND channel = 'email_smtp' AND id = ?`, s.userID(), id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, errors.New("Choose an SMTP account")
 	}
@@ -379,7 +379,7 @@ func (s *Service) SaveSMTPAccount(id string, input map[string]any) (SMTPAccount,
 		return a, fmt.Errorf("Couldn't store the password: %w", err)
 	}
 	b, _ := json.Marshal(settings)
-	_, err := s.DB.Exec(`INSERT INTO connections(id, user_id, channel, name, settings_json, secret_json, status, created_at, updated_at)
+	_, err := s.DB.Exec(`INSERT INTO outreach_connections(id, user_id, channel, name, settings_json, secret_json, status, created_at, updated_at)
 		VALUES(?, ?, 'email_smtp', ?, ?, '', ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET name = excluded.name, settings_json = excluded.settings_json, updated_at = excluded.updated_at`,
 		a.ID, s.userID(), a.Name, string(b), a.Status, a.CreatedAt, a.UpdatedAt)
@@ -426,7 +426,7 @@ func (s *Service) DeleteSMTPAccount(id string) error {
 	if _, err := s.smtpAccount(id); err != nil {
 		return err
 	}
-	if _, err := s.DB.Exec(`DELETE FROM connections WHERE user_id = ? AND id = ?`, s.userID(), id); err != nil {
+	if _, err := s.DB.Exec(`DELETE FROM outreach_connections WHERE user_id = ? AND id = ?`, s.userID(), id); err != nil {
 		return err
 	}
 	return s.Mail.Secrets.Delete("smtp/" + id)
@@ -456,7 +456,7 @@ func (s *Service) SyncMailbox(ctx context.Context, id string) (SyncResult, error
 	if err != nil {
 		return result, err
 	}
-	s.DB.Exec(`UPDATE workflows SET status = 'syncing', updated_at = ? WHERE id = ?`, nowMillis(), id)
+	s.DB.Exec(`UPDATE outreach_workflows SET status = 'syncing', updated_at = ? WHERE id = ?`, nowMillis(), id)
 	cursor := m.cursor
 	finish := func(err error) (SyncResult, error) {
 		result.FinishedAt = nowMillis()
@@ -469,8 +469,8 @@ func (s *Service) SyncMailbox(ctx context.Context, id string) (SyncResult, error
 			n := result.FinishedAt + m.Schedule.IntervalMinutes*60_000
 			next = &n
 		}
-		s.DB.Exec(`UPDATE workflows SET status = ?, last_error = ?, last_sync_at = ?, next_sync_at = ?, cursor_uid_validity = ?, cursor_uid = ?,
-			synced_messages = (SELECT COUNT(*) FROM sync_items WHERE workflow_id = ? AND status = 'complete'), updated_at = ? WHERE id = ?`,
+		s.DB.Exec(`UPDATE outreach_workflows SET status = ?, last_error = ?, last_sync_at = ?, next_sync_at = ?, cursor_uid_validity = ?, cursor_uid = ?,
+			synced_messages = (SELECT COUNT(*) FROM outreach_sync_items WHERE workflow_id = ? AND status = 'complete'), updated_at = ? WHERE id = ?`,
 			status, message, result.FinishedAt, next, cursor.UIDValidity, cursor.UID, id, result.FinishedAt, id)
 		return result, err
 	}
@@ -535,7 +535,7 @@ func (s *Service) syncBatch(ctx context.Context, m Mailbox, password string, cur
 			continue
 		}
 		var status string
-		s.DB.QueryRow(`SELECT status FROM sync_items WHERE workflow_id = ? AND mailbox = ? AND uid_validity = ? AND uid = ?`, id, m.Connection.Mailbox, batch.UIDValidity, f.UID).Scan(&status)
+		s.DB.QueryRow(`SELECT status FROM outreach_sync_items WHERE workflow_id = ? AND mailbox = ? AND uid_validity = ? AND uid = ?`, id, m.Connection.Mailbox, batch.UIDValidity, f.UID).Scan(&status)
 		if status == "complete" {
 			result.Skipped++
 			settle(f.UID)
@@ -588,7 +588,7 @@ func (s *Service) recordItem(workflow, mailbox string, validity, uid uint32, doc
 	if status == "complete" {
 		completed = &now
 	}
-	s.DB.Exec(`INSERT INTO sync_items(workflow_id, mailbox, uid_validity, uid, document_path, status, last_error, completed_at, created_at, updated_at)
+	s.DB.Exec(`INSERT INTO outreach_sync_items(workflow_id, mailbox, uid_validity, uid, document_path, status, last_error, completed_at, created_at, updated_at)
 		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(workflow_id, mailbox, uid_validity, uid) DO UPDATE SET document_path = excluded.document_path,
 		status = excluded.status, last_error = excluded.last_error, completed_at = excluded.completed_at, updated_at = excluded.updated_at`,
 		workflow, mailbox, validity, uid, document, status, message, completed, now, now)
@@ -1026,13 +1026,13 @@ func (s *Service) SendDraft(ctx context.Context, path, connection string, acknow
 	subject, _ := meta["subject"].(string)
 	inReplyTo, _ := meta["in_reply_to"].(string)
 	message := mail.OutgoingMessage{MessageID: "<" + uuid.NewString() + "@outreachdex.local>", InReplyTo: inReplyTo, To: to, Subject: subject, Body: Body(text)}
-	if _, err := s.DB.Exec(`INSERT INTO sent_receipts(workspace, path, message_id, status, at) VALUES(?, ?, ?, 'sending', ?)`, s.Workspace.Root, path, message.MessageID, nowMillis()); err != nil {
+	if _, err := s.DB.Exec(`INSERT INTO outreach_sent_receipts(workspace, path, message_id, status, at) VALUES(?, ?, ?, 'sending', ?)`, s.Workspace.Root, path, message.MessageID, nowMillis()); err != nil {
 		return nil, errors.New("This draft already has a send record and can't be sent again.")
 	}
 	// Until the message goes to the server nothing was sent: a failure here takes the record back,
 	// so the draft can be approved and sent again.
 	unrecord := func(err error) (map[string]any, error) {
-		s.DB.Exec(`DELETE FROM sent_receipts WHERE workspace = ? AND path = ? AND message_id = ? AND status = 'sending'`, s.Workspace.Root, path, message.MessageID)
+		s.DB.Exec(`DELETE FROM outreach_sent_receipts WHERE workspace = ? AND path = ? AND message_id = ? AND status = 'sending'`, s.Workspace.Root, path, message.MessageID)
 		return nil, err
 	}
 	if err := s.clearApproval(path); err != nil {
@@ -1046,7 +1046,7 @@ func (s *Service) SendDraft(ctx context.Context, path, connection string, acknow
 	if delivered != nil {
 		status = "uncertain"
 	}
-	if _, err := s.DB.Exec(`UPDATE sent_receipts SET status = ? WHERE workspace = ? AND path = ?`, status, s.Workspace.Root, path); err != nil {
+	if _, err := s.DB.Exec(`UPDATE outreach_sent_receipts SET status = ? WHERE workspace = ? AND path = ?`, status, s.Workspace.Root, path); err != nil {
 		return nil, err
 	}
 	if _, err := s.Docs.Execute(ctx, path, "property.set", map[string]any{"key": "status", "value": status}, "system:smtp"); err != nil {
@@ -1071,17 +1071,17 @@ func (s *Service) SendDraft(ctx context.Context, path, connection string, acknow
 // marked syncing would never be due again, and a source run still running would show forever.
 // The caller owns the workspace (its lock), so nothing of it runs elsewhere.
 func (s *Service) RecoverInterrupted() error {
-	if _, err := s.DB.Exec(`UPDATE workflows SET status = CASE WHEN schedule_enabled = 1 THEN 'active' ELSE 'paused' END WHERE user_id = ? AND status = 'syncing'`, s.userID()); err != nil {
+	if _, err := s.DB.Exec(`UPDATE outreach_workflows SET status = CASE WHEN schedule_enabled = 1 THEN 'active' ELSE 'paused' END WHERE user_id = ? AND status = 'syncing'`, s.userID()); err != nil {
 		return err
 	}
-	_, err := s.DB.Exec(`UPDATE source_runs SET status = 'failed', error = 'OutreachDex closed during this sync.', finished_at = ? WHERE status = 'running' AND source IN (SELECT id FROM sources WHERE workspace = ?)`,
+	_, err := s.DB.Exec(`UPDATE outreach_source_runs SET status = 'failed', error = 'OutreachDex closed during this sync.', finished_at = ? WHERE status = 'running' AND source IN (SELECT id FROM outreach_sources WHERE workspace = ?)`,
 		nowMillis(), s.Workspace.Root)
 	return err
 }
 
 // DueMailboxes are the mailboxes whose scheduled sync is due.
 func (s *Service) DueMailboxes() ([]string, error) {
-	rows, err := s.DB.Query(`SELECT id FROM workflows WHERE user_id = ? AND schedule_enabled = 1 AND next_sync_at IS NOT NULL AND next_sync_at <= ? AND status != 'syncing'`, s.userID(), nowMillis())
+	rows, err := s.DB.Query(`SELECT id FROM outreach_workflows WHERE user_id = ? AND schedule_enabled = 1 AND next_sync_at IS NOT NULL AND next_sync_at <= ? AND status != 'syncing'`, s.userID(), nowMillis())
 	if err != nil {
 		return nil, err
 	}

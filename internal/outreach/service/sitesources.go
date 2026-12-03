@@ -78,14 +78,14 @@ func (s *Service) EnsureSiteSource(ctx context.Context, site SiteSource) (string
 		}
 	}
 	var id, base string
-	err = s.DB.QueryRow(`SELECT id, base_url FROM sources WHERE workspace = ? AND source_key = ?`, s.Workspace.Root, key).Scan(&id, &base)
+	err = s.DB.QueryRow(`SELECT id, base_url FROM outreach_sources WHERE workspace = ? AND source_key = ?`, s.Workspace.Root, key).Scan(&id, &base)
 	if err == nil {
 		if base != site.Base {
 			if !IsSiteSource(base) {
 				return "", fmt.Errorf("source %s is already connected from %s", key, base)
 			}
 			// The site was removed and added again: same host, new id.
-			if _, err := s.DB.Exec(`UPDATE sources SET base_url = ? WHERE id = ?`, site.Base, id); err != nil {
+			if _, err := s.DB.Exec(`UPDATE outreach_sources SET base_url = ? WHERE id = ?`, site.Base, id); err != nil {
 				return "", err
 			}
 		}
@@ -108,7 +108,7 @@ func (s *Service) EnsureSiteSource(ctx context.Context, site SiteSource) (string
 	b, _ := json.Marshal(manifest)
 	id = uuid.NewString()
 	now := nowMillis()
-	if _, err = s.DB.Exec(`INSERT INTO sources(id, workspace, source_key, name, base_url, header, secret, manifest, interval_minutes, next_sync_at, created_at)
+	if _, err = s.DB.Exec(`INSERT INTO outreach_sources(id, workspace, source_key, name, base_url, header, secret, manifest, interval_minutes, next_sync_at, created_at)
 		VALUES(?, ?, ?, ?, ?, '', '', ?, ?, 0, ?)`, id, s.Workspace.Root, key, manifest.Source.Name, site.Base, string(b), siteSyncMinutes, now); err != nil {
 		return "", err
 	}
@@ -118,7 +118,7 @@ func (s *Service) EnsureSiteSource(ctx context.Context, site SiteSource) (string
 // SiteSourceID answers the id of the source connected from the site base, "" when none is.
 func (s *Service) SiteSourceID(base string) string {
 	var id string
-	s.DB.QueryRow(`SELECT id FROM sources WHERE workspace = ? AND base_url = ?`, s.Workspace.Root, base).Scan(&id)
+	s.DB.QueryRow(`SELECT id FROM outreach_sources WHERE workspace = ? AND base_url = ?`, s.Workspace.Root, base).Scan(&id)
 	return id
 }
 

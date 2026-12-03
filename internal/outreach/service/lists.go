@@ -242,7 +242,7 @@ type listItem struct {
 }
 
 func (s *Service) items(list string) (map[string]listItem, error) {
-	rows, err := s.DB.Query(`SELECT member, name, contact, status, draft, evidence, error, updated_at FROM list_items WHERE workspace = ? AND list = ?`, s.Workspace.Root, list)
+	rows, err := s.DB.Query(`SELECT member, name, contact, status, draft, evidence, error, updated_at FROM outreach_list_items WHERE workspace = ? AND list = ?`, s.Workspace.Root, list)
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +282,7 @@ func (s *Service) setItemIn(db interface {
 		b, _ := json.Marshal(u.Evidence)
 		evidence = ptr(string(b))
 	}
-	_, err := db.Exec(`INSERT INTO list_items(workspace, list, member, name, contact, status, draft, evidence, error, updated_at)
+	_, err := db.Exec(`INSERT INTO outreach_list_items(workspace, list, member, name, contact, status, draft, evidence, error, updated_at)
 		VALUES(?1, ?2, ?3, COALESCE(?4, ''), COALESCE(?5, ''), ?6, COALESCE(?7, ''), COALESCE(?8, '[]'), COALESCE(?9, ''), ?10)
 		ON CONFLICT(workspace, list, member) DO UPDATE SET name = COALESCE(?4, name), contact = COALESCE(?5, contact), status = ?6,
 		draft = COALESCE(?7, draft), evidence = COALESCE(?8, evidence), error = COALESCE(?9, error), updated_at = ?10`,
@@ -458,7 +458,7 @@ func (s *Service) DeleteList(id string) error {
 	if err := s.Workspace.DeleteList(id); err != nil {
 		return err
 	}
-	_, err := s.DB.Exec(`DELETE FROM list_items WHERE workspace = ? AND list = ?`, s.Workspace.Root, id)
+	_, err := s.DB.Exec(`DELETE FROM outreach_list_items WHERE workspace = ? AND list = ?`, s.Workspace.Root, id)
 	return err
 }
 
@@ -507,7 +507,7 @@ func (s *Service) PrepareList(ctx context.Context, id string, in Args) (int, err
 
 // CancelList takes the queued members off the queue.
 func (s *Service) CancelList(id string) (int64, error) {
-	res, err := s.DB.Exec(`DELETE FROM list_items WHERE workspace = ? AND list = ? AND status = 'queued'`, s.Workspace.Root, id)
+	res, err := s.DB.Exec(`DELETE FROM outreach_list_items WHERE workspace = ? AND list = ? AND status = 'queued'`, s.Workspace.Root, id)
 	if err != nil {
 		return 0, err
 	}

@@ -58,7 +58,7 @@ func (s *Service) sourceLanguage(key string) string {
 		return l
 	}
 	var manifest string
-	if s.DB.QueryRow(`SELECT manifest FROM sources WHERE workspace = ? AND source_key = ?`, s.Workspace.Root, key).Scan(&manifest) != nil {
+	if s.DB.QueryRow(`SELECT manifest FROM outreach_sources WHERE workspace = ? AND source_key = ?`, s.Workspace.Root, key).Scan(&manifest) != nil {
 		return ""
 	}
 	var m struct {
@@ -95,7 +95,7 @@ func (s *Service) DecideIdentity(ctx context.Context, in Args) (map[string]any, 
 	row := identities[i]
 	emails := identityEmails(row)
 	sourceName := key
-	s.DB.QueryRow(`SELECT name FROM sources WHERE workspace = ? AND source_key = ?`, s.Workspace.Root, key).Scan(&sourceName)
+	s.DB.QueryRow(`SELECT name FROM outreach_sources WHERE workspace = ? AND source_key = ?`, s.Workspace.Root, key).Scan(&sourceName)
 	var slug string
 	switch in.Opt("action") {
 	case "reject":

@@ -130,19 +130,19 @@ func (s *Service) SetDraftStatus(ctx context.Context, path, status string) error
 	if err != nil || version == nil {
 		return fmt.Errorf("The approved draft can't be read: %v", err)
 	}
-	_, err = s.DB.Exec(`INSERT INTO approvals(workspace, path, hash) VALUES(?, ?, ?) ON CONFLICT(workspace, path) DO UPDATE SET hash = excluded.hash`, s.Workspace.Root, path, *version)
+	_, err = s.DB.Exec(`INSERT INTO outreach_approvals(workspace, path, hash) VALUES(?, ?, ?) ON CONFLICT(workspace, path) DO UPDATE SET hash = excluded.hash`, s.Workspace.Root, path, *version)
 	return err
 }
 
 func (s *Service) clearApproval(path string) error {
-	_, err := s.DB.Exec(`DELETE FROM approvals WHERE workspace = ? AND path = ?`, s.Workspace.Root, path)
+	_, err := s.DB.Exec(`DELETE FROM outreach_approvals WHERE workspace = ? AND path = ?`, s.Workspace.Root, path)
 	return err
 }
 
 // approved reports whether the draft's current version is the one approved.
 func (s *Service) approved(path string) (bool, error) {
 	var hash string
-	if err := s.DB.QueryRow(`SELECT hash FROM approvals WHERE workspace = ? AND path = ?`, s.Workspace.Root, path).Scan(&hash); err != nil {
+	if err := s.DB.QueryRow(`SELECT hash FROM outreach_approvals WHERE workspace = ? AND path = ?`, s.Workspace.Root, path).Scan(&hash); err != nil {
 		return false, nil
 	}
 	version, err := s.Workspace.Stamp(path)

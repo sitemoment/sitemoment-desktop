@@ -501,17 +501,17 @@ func TestOpenSettlesInterruptedRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.a.DB.Exec(`UPDATE workflows SET status = 'syncing' WHERE id = ?`, m.ID); err != nil {
+	if _, err := h.a.DB.Exec(`UPDATE outreach_workflows SET status = 'syncing' WHERE id = ?`, m.ID); err != nil {
 		t.Fatal(err)
 	}
 	old := time.Now().AddDate(0, 0, -terminalOutputDays-1).UnixMilli()
 	for _, q := range []string{
-		`INSERT INTO terminals(id, workspace, agent, status, created_at, cols, rows) VALUES('t-old', ?1, 'codex', 'completed', ` + fmt.Sprint(old) + `, 80, 24)`,
-		`INSERT INTO terminals(id, workspace, agent, status, created_at, cols, rows) VALUES('t-live', ?1, 'codex', 'running', ` + fmt.Sprint(time.Now().UnixMilli()) + `, 80, 24)`,
-		`INSERT INTO terminal_output(session, seq, bytes) VALUES('t-old', 1, x'41')`,
-		`INSERT INTO terminal_output(session, seq, bytes) VALUES('t-live', 1, x'41')`,
-		`INSERT INTO sources(id, workspace, source_key, name, base_url, header, secret, manifest, created_at) VALUES('s1', ?1, 'k', 'Source', 'https://x', 'Authorization', '', '{}', 1)`,
-		`INSERT INTO source_runs(id, source, status, started_at) VALUES('r1', 's1', 'running', 1)`,
+		`INSERT INTO outreach_terminals(id, workspace, agent, status, created_at, cols, rows) VALUES('t-old', ?1, 'codex', 'completed', ` + fmt.Sprint(old) + `, 80, 24)`,
+		`INSERT INTO outreach_terminals(id, workspace, agent, status, created_at, cols, rows) VALUES('t-live', ?1, 'codex', 'running', ` + fmt.Sprint(time.Now().UnixMilli()) + `, 80, 24)`,
+		`INSERT INTO outreach_terminal_output(session, seq, bytes) VALUES('t-old', 1, x'41')`,
+		`INSERT INTO outreach_terminal_output(session, seq, bytes) VALUES('t-live', 1, x'41')`,
+		`INSERT INTO outreach_sources(id, workspace, source_key, name, base_url, header, secret, manifest, created_at) VALUES('s1', ?1, 'k', 'Source', 'https://x', 'Authorization', '', '{}', 1)`,
+		`INSERT INTO outreach_source_runs(id, source, status, started_at) VALUES('r1', 's1', 'running', 1)`,
 	} {
 		if _, err := h.a.DB.Exec(q, root); err != nil {
 			t.Fatal(err)
@@ -532,14 +532,14 @@ func TestOpenSettlesInterruptedRuns(t *testing.T) {
 		t.Errorf("mailboxes %+v, %v", boxes, err)
 	}
 	var terminal, run string
-	reopened.DB.QueryRow(`SELECT status FROM terminals WHERE id = 't-live'`).Scan(&terminal)
-	reopened.DB.QueryRow(`SELECT status FROM source_runs WHERE id = 'r1'`).Scan(&run)
+	reopened.DB.QueryRow(`SELECT status FROM outreach_terminals WHERE id = 't-live'`).Scan(&terminal)
+	reopened.DB.QueryRow(`SELECT status FROM outreach_source_runs WHERE id = 'r1'`).Scan(&run)
 	if terminal != "stopped" || run != "failed" {
 		t.Errorf("terminal %s, source run %s", terminal, run)
 	}
 	var kept, pruned int
-	reopened.DB.QueryRow(`SELECT COUNT(*) FROM terminal_output WHERE session = 't-live'`).Scan(&kept)
-	reopened.DB.QueryRow(`SELECT COUNT(*) FROM terminal_output WHERE session = 't-old'`).Scan(&pruned)
+	reopened.DB.QueryRow(`SELECT COUNT(*) FROM outreach_terminal_output WHERE session = 't-live'`).Scan(&kept)
+	reopened.DB.QueryRow(`SELECT COUNT(*) FROM outreach_terminal_output WHERE session = 't-old'`).Scan(&pruned)
 	if kept != 1 || pruned != 0 {
 		t.Errorf("output kept %d, old %d", kept, pruned)
 	}

@@ -36,8 +36,8 @@ func TestMoveIn(t *testing.T) {
 	old := oldWorkspace(t)
 	a.DB.SetSetting("last_workspace", old)
 	a.DB.SetSetting("source-language:"+old+":shop", "Chinese")
-	a.DB.Exec(`INSERT INTO sources(id, workspace, source_key, name, base_url, header, secret, manifest, created_at) VALUES('s1', ?, 'shop', 'Shop', 'x', '', '', '{}', 1)`, old)
-	a.DB.Exec("INSERT INTO `workflows`(id, user_id) VALUES('w1', ?)", store.WorkspaceUserID(old))
+	a.DB.Exec(`INSERT INTO outreach_sources(id, workspace, source_key, name, base_url, header, secret, manifest, created_at) VALUES('s1', ?, 'shop', 'Shop', 'x', '', '', '{}', 1)`, old)
+	a.DB.Exec("INSERT INTO `outreach_workflows`(id, user_id) VALUES('w1', ?)", store.WorkspaceUserID(old))
 
 	managed := filepath.Join(t.TempDir(), "outreach", "workspace")
 	from, err := a.MoveIn(ctx, managed, nil)
@@ -61,8 +61,8 @@ func TestMoveIn(t *testing.T) {
 	}
 	var workspace, last, language string
 	var user int64
-	a.DB.QueryRow(`SELECT workspace FROM sources WHERE id = 's1'`).Scan(&workspace)
-	a.DB.QueryRow("SELECT user_id FROM `workflows` WHERE id = 'w1'").Scan(&user)
+	a.DB.QueryRow(`SELECT workspace FROM outreach_sources WHERE id = 's1'`).Scan(&workspace)
+	a.DB.QueryRow("SELECT user_id FROM `outreach_workflows` WHERE id = 'w1'").Scan(&user)
 	a.DB.Setting("last_workspace", &last)
 	a.DB.Setting("source-language:"+to+":shop", &language)
 	if workspace != to || user != store.WorkspaceUserID(to) || last != to || language != "Chinese" {

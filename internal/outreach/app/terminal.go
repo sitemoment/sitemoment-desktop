@@ -106,7 +106,7 @@ func (t *Terminals) spawn(db *store.DB, root, agent, id string, cmd *exec.Cmd, w
 	if err != nil {
 		return fmt.Errorf("Couldn't start %s: %w", agent, err)
 	}
-	if _, err := db.Exec(`INSERT INTO terminals(id, workspace, agent, status, created_at, cols, rows) VALUES(?, ?, ?, 'running', ?, ?, ?)`,
+	if _, err := db.Exec(`INSERT INTO outreach_terminals(id, workspace, agent, status, created_at, cols, rows) VALUES(?, ?, ?, 'running', ?, ?, ?)`,
 		id, root, agent, time.Now().UnixMilli(), ws.Cols, ws.Rows); err != nil {
 		stopProcess(cmd)
 		f.Close()
@@ -124,7 +124,7 @@ func (t *Terminals) spawn(db *store.DB, root, agent, id string, cmd *exec.Cmd, w
 			n, err := f.Read(buf)
 			if n > 0 && failed == nil {
 				seq++
-				if _, err := db.Exec(`INSERT INTO terminal_output(session, seq, bytes) VALUES(?, ?, ?)`, id, seq, append([]byte(nil), buf[:n]...)); err != nil {
+				if _, err := db.Exec(`INSERT INTO outreach_terminal_output(session, seq, bytes) VALUES(?, ?, ?)`, id, seq, append([]byte(nil), buf[:n]...)); err != nil {
 					failed = err
 				}
 			}
@@ -163,7 +163,7 @@ func (t *Terminals) spawn(db *store.DB, root, agent, id string, cmd *exec.Cmd, w
 		case waited != nil:
 			status, message = "failed", waited.Error()
 		}
-		db.Exec(`UPDATE terminals SET status = ?, error = ? WHERE id = ?`, status, message, id)
+		db.Exec(`UPDATE outreach_terminals SET status = ?, error = ? WHERE id = ?`, status, message, id)
 		t.mu.Lock()
 		if t.live[id] != nil && t.live[id].cmd == cmd {
 			delete(t.live, id)
@@ -484,7 +484,7 @@ func (a *App) terminalCall(ctx context.Context, ws *Workspace, action string, in
 	case "terminal.start":
 		return a.startTerminal(ctx, ws, in)
 	case "terminal.list":
-		rows, err := a.DB.Query(`SELECT id, agent, status, created_at, cols, rows, error FROM terminals WHERE workspace = ? ORDER BY created_at DESC LIMIT 100`, root)
+		rows, err := a.DB.Query(`SELECT id, agent, status, created_at, cols, rows, error FROM outreach_terminals WHERE workspace = ? ORDER BY created_at DESC LIMIT 100`, root)
 		if err != nil {
 			return nil, err
 		}
@@ -509,11 +509,11 @@ func (a *App) terminalCall(ctx context.Context, ws *Workspace, action string, in
 		return out, rows.Err()
 	case "terminal.read":
 		var status, message string
-		if err := a.DB.QueryRow(`SELECT status, error FROM terminals WHERE id = ? AND workspace = ?`, id, root).Scan(&status, &message); err != nil {
+		if err := a.DB.QueryRow(`SELECT status, error FROM outreach_terminals WHERE id = ? AND workspace = ?`, id, root).Scan(&status, &message); err != nil {
 			return nil, errors.New("This terminal isn't in this workspace.")
 		}
 		after, _ := in.Int("after")
-		rows, err := a.DB.Query(`SELECT seq, bytes FROM terminal_output WHERE session = ? AND seq > ? ORDER BY seq LIMIT 32`, id, max(after, 0))
+		rows, err := a.DB.Query(`SELECT seq, bytes FROM outreach_terminal_output WHERE session = ? AND seq > ? ORDER BY seq LIMIT 32`, id, max(after, 0))
 		if err != nil {
 			return nil, err
 		}

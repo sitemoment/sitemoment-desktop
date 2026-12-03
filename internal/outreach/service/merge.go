@@ -267,7 +267,7 @@ func (s *Service) MergeContacts(ctx context.Context, winner, loser string) (map[
 
 	// 5. The app's own state: list members and Agent sessions follow; moved drafts lose their
 	// approval and must be approved again before sending.
-	for _, q := range []string{`UPDATE list_items SET contact = ?3 WHERE workspace = ?1 AND contact = ?2`, `UPDATE agent_sessions SET contact = ?3 WHERE workspace = ?1 AND contact = ?2`} {
+	for _, q := range []string{`UPDATE outreach_list_items SET contact = ?3 WHERE workspace = ?1 AND contact = ?2`, `UPDATE outreach_agent_sessions SET contact = ?3 WHERE workspace = ?1 AND contact = ?2`} {
 		if _, err := s.DB.Exec(q, s.Workspace.Root, loser, winner); err != nil {
 			return nil, err
 		}

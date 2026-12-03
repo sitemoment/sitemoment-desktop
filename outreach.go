@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 	outreachservice "github.com/sitemoment/sitemoment-desktop/internal/outreach/service"
 	outreachservices "github.com/sitemoment/sitemoment-desktop/internal/outreach/services"
 	"github.com/sitemoment/sitemoment-desktop/internal/outreach/sitesource"
+	outreachstore "github.com/sitemoment/sitemoment-desktop/internal/outreach/store"
 	outreachversion "github.com/sitemoment/sitemoment-desktop/internal/outreach/version"
 	"github.com/sitemoment/sitemoment-desktop/internal/secret"
 	"github.com/sitemoment/sitemoment-desktop/internal/store"
@@ -83,9 +83,6 @@ type outreach struct {
 func newOutreach(data, version string, st *store.Store, keychain secret.Store, emit func(string, any), quit func()) (*outreach, error) {
 	outreachversion.App = version
 	dir := filepath.Join(data, "outreach")
-	if os.Getenv("SITEMOMENT_DATA_DIR") == "" {
-		migrateOutreachData(dir)
-	}
 	unavailable := ""
 	sdk, err := kitionBundle()
 	if err != nil {
@@ -107,7 +104,16 @@ func newOutreach(data, version string, st *store.Store, keychain secret.Store, e
 			unavailable, sdk = "Kition 组件无法加载："+err.Error(), ""
 		}
 	}
-	core, err := outreachapp.New(dir, sdk, func(name string, data any) { emit(outreachEvent+name, data) })
+	// One database for everything: outreach's tables are outreach_* in sitemoment.db.
+	db, err := outreachstore.Shared(st.SQL())
+	if err != nil {
+		if kits != nil {
+			kits.Close()
+		}
+		return nil, fmt.Errorf("outreach: %w", err)
+	}
+	importOutreachDB(context.Background(), db, dir, os.Getenv("SITEMOMENT_DATA_DIR") == "")
+	core, err := outreachapp.NewWith(dir, sdk, db, func(name string, data any) { emit(outreachEvent+name, data) })
 	if err != nil {
 		if kits != nil {
 			kits.Close()
@@ -208,57 +214,42 @@ func (o *outreach) Close() {
 	}
 }
 
-// migrateOutreachData copies the OutreachDex app's database (its settings, the last workspace,
-// mail accounts, Agent sessions) into dir the first time, so the person carries on where they
-// were. The workspaces themselves are folders the person chose and stay where they are.
-func migrateOutreachData(dir string) {
-	if _, err := os.Stat(filepath.Join(dir, "outreachdex.sqlite")); err == nil {
+// importOutreachDB brings the OutreachDex app's database into SiteMoment's, once: the copy an
+// earlier SiteMoment made in dir (outreachdex.sqlite, renamed *.imported afterwards), else the
+// OutreachDex app's own file, which stays as it is. The person's settings, mailboxes, sources
+// and Agent sessions carry over.
+func importOutreachDB(ctx context.Context, db *outreachstore.DB, dir string, real bool) {
+	var done string
+	if db.Setting("imported_from", &done); done != "" {
 		return
 	}
-	config, err := os.UserConfigDir()
-	if err != nil {
-		return
-	}
-	old := filepath.Join(config, "OutreachDex")
-	if _, err := os.Stat(filepath.Join(old, "outreachdex.sqlite")); err != nil {
-		return
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		log.Printf("outreach: migrate: %v", err)
-		return
-	}
-	// The WAL first, so a copy interrupted half way leaves no database without its log.
-	for _, name := range []string{"outreachdex.sqlite-wal", "outreachdex.sqlite-shm", "outreachdex.sqlite"} {
-		if err := copyFile(filepath.Join(old, name), filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			log.Printf("outreach: migrate %s: %v", name, err)
-			for _, n := range []string{"outreachdex.sqlite-wal", "outreachdex.sqlite-shm", "outreachdex.sqlite"} {
-				os.Remove(filepath.Join(dir, n))
-			}
-			return
+	own := filepath.Join(dir, "outreachdex.sqlite")
+	from := ""
+	if _, err := os.Stat(own); err == nil {
+		from = own
+	} else if config, err := os.UserConfigDir(); err == nil && real {
+		if old := filepath.Join(config, "OutreachDex", "outreachdex.sqlite"); fileExists(old) {
+			from = old
 		}
 	}
-	log.Printf("outreach: carried over the OutreachDex app's data from %s", old)
+	if from == "" {
+		db.SetSetting("imported_from", "-")
+		return
+	}
+	if err := db.Import(ctx, from); err != nil {
+		log.Printf("outreach: import %s: %v", from, err)
+		return
+	}
+	db.SetSetting("imported_from", from)
+	if from == own {
+		for _, suffix := range []string{"", "-wal", "-shm"} {
+			os.Rename(own+suffix, own+suffix+".imported")
+		}
+	}
+	log.Printf("outreach: imported %s into SiteMoment's database", from)
 }
 
-func copyFile(from, to string) error {
-	in, err := os.Open(from)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	tmp := to + ".tmp"
-	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		os.Remove(tmp)
-		return err
-	}
-	if err := out.Close(); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return os.Rename(tmp, to)
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
 }

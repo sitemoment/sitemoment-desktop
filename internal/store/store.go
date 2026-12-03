@@ -36,7 +36,9 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(4)
+	// Shared with the outreach module (Store.SQL): its terminals, mail and source syncs read
+	// while SiteMoment's syncs write, so a few more readers than SiteMoment alone needs.
+	db.SetMaxOpenConns(8)
 	if err := db.Ping(); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("store: open %s: %w", path, err)
@@ -46,6 +48,10 @@ func Open(path string) (*Store, error) {
 
 // Close closes the database.
 func (s *Store) Close() error { return s.db.Close() }
+
+// SQL is the database itself, for the outreach module (外联), whose outreach_* tables live in
+// it too (internal/outreach/store.Shared): one SQLite file for everything.
+func (s *Store) SQL() *sql.DB { return s.db }
 
 func migrationFiles() ([]string, error) {
 	names, err := fs.Glob(migrationsFS, "migrations/*.sql")

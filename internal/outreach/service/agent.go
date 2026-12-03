@@ -868,7 +868,7 @@ func (s *Service) RecordActivity(session, tool string, in Args, result any, fail
 		status = in.Opt("status")
 	}
 	at := time.Now().UnixMilli()
-	res, err := s.DB.Exec(`INSERT INTO agent_activity(workspace, session, tool, contact, target, detail, status, ok, at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	res, err := s.DB.Exec(`INSERT INTO outreach_agent_activity(workspace, session, tool, contact, target, detail, status, ok, at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		s.Workspace.Root, session, tool, contact, target, detail, status, failure == nil, at)
 	if err != nil {
 		return nil
@@ -909,13 +909,13 @@ func (s *Service) Activity(session string, limit int64) ([]map[string]any, error
 	if session != "" {
 		sess = session
 	}
-	return s.activityRows(`SELECT `+activityColumns+` FROM (SELECT * FROM agent_activity WHERE workspace = ? AND (? IS NULL OR session = ?) ORDER BY id DESC LIMIT ?) ORDER BY id`,
+	return s.activityRows(`SELECT `+activityColumns+` FROM (SELECT * FROM outreach_agent_activity WHERE workspace = ? AND (? IS NULL OR session = ?) ORDER BY id DESC LIMIT ?) ORDER BY id`,
 		s.Workspace.Root, sess, sess, min(max(limit, 1), 500))
 }
 
 // TaskStatuses are each session's latest task.report.
 func (s *Service) TaskStatuses() (map[string]map[string]any, error) {
-	rows, err := s.activityRows(`SELECT `+activityColumns+` FROM agent_activity WHERE id IN (SELECT MAX(id) FROM agent_activity WHERE workspace = ? AND tool = 'task.report' AND ok = 1 GROUP BY session)`, s.Workspace.Root)
+	rows, err := s.activityRows(`SELECT `+activityColumns+` FROM outreach_agent_activity WHERE id IN (SELECT MAX(id) FROM outreach_agent_activity WHERE workspace = ? AND tool = 'task.report' AND ok = 1 GROUP BY session)`, s.Workspace.Root)
 	out := map[string]map[string]any{}
 	for _, r := range rows {
 		out[r["session"].(string)] = r
@@ -927,9 +927,9 @@ func (s *Service) TaskStatuses() (map[string]map[string]any, error) {
 // first, each with the person its session last worked on.
 func (s *Service) RecentTasks(limit int64) ([]map[string]any, error) {
 	rows, err := s.DB.Query(`SELECT a.id, a.session, a.status, a.detail, a.at,
-		(SELECT contact FROM agent_activity b WHERE b.workspace = a.workspace AND b.session = a.session AND b.contact != '' AND b.id <= a.id ORDER BY b.id DESC LIMIT 1)
-		FROM agent_activity a
-		WHERE a.id IN (SELECT MAX(id) FROM agent_activity WHERE workspace = ? AND tool = 'task.report' AND ok = 1 GROUP BY session)
+		(SELECT contact FROM outreach_agent_activity b WHERE b.workspace = a.workspace AND b.session = a.session AND b.contact != '' AND b.id <= a.id ORDER BY b.id DESC LIMIT 1)
+		FROM outreach_agent_activity a
+		WHERE a.id IN (SELECT MAX(id) FROM outreach_agent_activity WHERE workspace = ? AND tool = 'task.report' AND ok = 1 GROUP BY session)
 		AND a.status IN ('done', 'needs_input', 'blocked') AND a.at >= ?
 		ORDER BY a.id DESC LIMIT ?`, s.Workspace.Root, time.Now().Add(-7*24*time.Hour).UnixMilli(), min(max(limit, 1), 50))
 	if err != nil {
