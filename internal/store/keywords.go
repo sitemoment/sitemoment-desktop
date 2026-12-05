@@ -26,7 +26,7 @@ var (
 
 // sourceRank orders where a number came from: a number never replaces one
 // from a better source.
-var sourceRank = map[string]int{"": 0, "bing": 1, "sitemoment": 2}
+var sourceRank = map[string]int{"": 0, "bing": 1, "sitemoment": 2, "webcafe": 2}
 
 // metricCols are the keyword numbers (each has <name>, <name>_source, <name>_at).
 var metricCols = map[string]bool{"volume": true, "kd": true, "cpc": true}

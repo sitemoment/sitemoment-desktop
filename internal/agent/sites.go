@@ -145,7 +145,8 @@ type PortfolioRow struct {
 	Host                                   string
 	Clicks, PrevClicks                     *float64
 	Impressions, PrevImpressions           *float64
-	Sessions, BingClicks                   *float64
+	Sessions, AvgEngagementSeconds         *float64
+	EngagementRate, BingClicks             *float64
 	Health                                 *int
 	NewUsers, ActiveUsers, Errors, Rate5xx *float64
 	Sources                                []PortfolioSource
@@ -199,19 +200,21 @@ func runSitesOverview(ctx context.Context, env *Env, args map[string]any) (*Resu
 		Day    string `json:"day"`
 	}
 	type row struct {
-		Site            string   `json:"site"`
-		Clicks          *float64 `json:"clicks"`
-		PrevClicks      *float64 `json:"prevClicks"`
-		Impressions     *float64 `json:"impressions"`
-		PrevImpressions *float64 `json:"prevImpressions"`
-		Sessions        *float64 `json:"ga4Sessions"`
-		BingClicks      *float64 `json:"bingClicks"`
-		Health          *int     `json:"healthScore"`
-		NewUsers        *float64 `json:"newUsers"`
-		ActiveUsers     *float64 `json:"activeUsers"`
-		Errors          *float64 `json:"errorsCurrentRelease"`
-		Rate5xx         *float64 `json:"rate5xx"`
-		Sources         []source `json:"sources"`
+		Site                 string   `json:"site"`
+		Clicks               *float64 `json:"clicks"`
+		PrevClicks           *float64 `json:"prevClicks"`
+		Impressions          *float64 `json:"impressions"`
+		PrevImpressions      *float64 `json:"prevImpressions"`
+		Sessions             *float64 `json:"ga4Sessions"`
+		AvgEngagementSeconds *float64 `json:"ga4AvgEngagementSeconds,omitempty"`
+		EngagementRate       *float64 `json:"ga4EngagementRate,omitempty"`
+		BingClicks           *float64 `json:"bingClicks"`
+		Health               *int     `json:"healthScore"`
+		NewUsers             *float64 `json:"newUsers"`
+		ActiveUsers          *float64 `json:"activeUsers"`
+		Errors               *float64 `json:"errorsCurrentRelease"`
+		Rate5xx              *float64 `json:"rate5xx"`
+		Sources              []source `json:"sources"`
 	}
 	rows := []row{}
 	card := &Card{Type: "table", Title: fmt.Sprintf("全部站点 · %d 天", tab.Days),
@@ -230,7 +233,7 @@ func runSitesOverview(ctx context.Context, env *Env, args map[string]any) (*Resu
 	behind := 0
 	for _, r := range tab.Rows {
 		o := row{Site: r.Host, Clicks: r.Clicks, PrevClicks: r.PrevClicks, Impressions: r.Impressions, PrevImpressions: r.PrevImpressions,
-			Sessions: r.Sessions, BingClicks: r.BingClicks, Health: r.Health, NewUsers: r.NewUsers, ActiveUsers: r.ActiveUsers, Errors: r.Errors, Sources: []source{}}
+			Sessions: r.Sessions, AvgEngagementSeconds: r.AvgEngagementSeconds, EngagementRate: r.EngagementRate, BingClicks: r.BingClicks, Health: r.Health, NewUsers: r.NewUsers, ActiveUsers: r.ActiveUsers, Errors: r.Errors, Sources: []source{}}
 		if r.Rate5xx != nil {
 			v := round(*r.Rate5xx, 4)
 			o.Rate5xx = &v

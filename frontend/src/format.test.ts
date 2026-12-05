@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   change, coverageText, fmtBytes, fmtCompact, fmtCredits, fmtDate, fmtDateTime, fmtPct, guessBingSite, guessGAProperty, guessProperty, healthState,
   kdClass, metricNote, niceScale, nextBackfillText, nextHumanRun, humanQueue, noticeTarget, outcomeText, posChange, sliceLabel, sliceStateText, syncStatusLabel,
-  codeLocation, fmtMs, repoLocation, scopesText, tileDelta, tileSource, tileValue, otherPeriod, cappedCount,
+  codeLocation, expectedCtr, fmtDuration, fmtMs, repoLocation, scopesText, tileDelta, tileSource, tileValue, otherPeriod, cappedCount,
 } from "./format";
 import type { RunView, SliceProgress, SourceProgress, SyncStatus, Tile } from "./types";
 
@@ -219,6 +219,16 @@ describe("product data formatting", () => {
     expect(fmtMs(950)).toBe("950 ms");
     expect(fmtMs(2500)).toBe("2.5 s");
     expect(fmtMs(90000)).toBe("1.5 min");
+  });
+  it("formats dwell durations and benchmark CTRs", () => {
+    expect(fmtDuration(0)).toBe("0s");
+    expect(fmtDuration(42.3)).toBe("42s");
+    expect(fmtDuration(120)).toBe("2m");
+    expect(fmtDuration(84)).toBe("1m 24s");
+    expect(fmtDuration(5400)).toBe("1.5h");
+    expect(tileValue(tile({ unit: "sec", current: 95 }))).toBe("1m 35s");
+    expect(expectedCtr(1)).toBe(0.2);
+    expect(expectedCtr(5)).toBe(0.05);
   });
   it("marks the code location as file:line", () => {
     expect(codeLocation("internal/api/usage.go", 203)).toBe("internal/api/usage.go:203");

@@ -163,3 +163,16 @@ func (s *Service) Test(ctx context.Context) string {
 	}
 	return "无结果"
 }
+
+// EnableAllSites turns on the read-only MCP bridge and authorizes every local site in one click.
+func (s *Service) EnableAllSites(ctx context.Context) error {
+	sites, e := s.Store.Sites(ctx)
+	if e != nil {
+		return e
+	}
+	ids := make([]int64, 0, len(sites))
+	for _, site := range sites {
+		ids = append(ids, site.ID)
+	}
+	return s.Save(ctx, Settings{Enabled: true, Sites: ids})
+}

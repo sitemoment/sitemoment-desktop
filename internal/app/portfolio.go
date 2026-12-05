@@ -46,9 +46,11 @@ type PortfolioRow struct {
 	PrevClicks      *float64 `json:"prevClicks"`
 	Impressions     *float64 `json:"impressions"`
 	PrevImpressions *float64 `json:"prevImpressions"`
-	// Sessions is GA4 sessions; BingClicks Bing's clicks.
-	Sessions   *float64 `json:"sessions"`
-	BingClicks *float64 `json:"bingClicks"`
+	// Sessions is GA4 sessions; AvgEngagementSeconds is GA4 avg foreground dwell seconds; EngagementRate is engagedSessions / sessions; BingClicks Bing's clicks.
+	Sessions             *float64 `json:"sessions"`
+	AvgEngagementSeconds *float64 `json:"avgEngagementSeconds"`
+	EngagementRate       *float64 `json:"engagementRate"`
+	BingClicks           *float64 `json:"bingClicks"`
 	// Health is the newest finished daily check's score.
 	Health *int `json:"health"`
 	// Product data (MXDP): new users, distinct active users, errors in the
@@ -253,6 +255,8 @@ func (p *PortfolioService) row(ctx context.Context, ov *OverviewService, site st
 		switch t.Metric {
 		case "sessions":
 			row.Sessions = v
+		case "avgEngagementSeconds":
+			row.AvgEngagementSeconds = v
 		case "bingClicks":
 			row.BingClicks = v
 		case "newUsers":
@@ -263,6 +267,15 @@ func (p *PortfolioService) row(ctx context.Context, ov *OverviewService, site st
 			row.Errors = v
 		case "rate5xx":
 			row.Rate5xx = v
+		}
+	}
+	if day := newest["ga"]; day != "" {
+		if w, err := dayWindow(day, days); err == nil {
+			if w, err = atEnd(w, ends["ga"]); err == nil {
+				if cur, err := p.Store.GATotals(ctx, site.ID, w.From, w.To); err == nil && cur.Sessions > 0 {
+					row.EngagementRate = num(cur.EngagedSessions / cur.Sessions)
+				}
+			}
 		}
 	}
 

@@ -214,7 +214,136 @@ func (s *Service) ReconcileContacts(ctx context.Context) ([]Row, error) {
 	if err := s.WriteRows(ctx, "contacts", updates, "system:contacts"); err != nil {
 		return nil, err
 	}
+	s.enrichContactsMeta(ctx, rows)
 	return rows, nil
+}
+
+type productPersonMeta struct {
+	signedUpAt   string
+	lastActiveAt string
+	plan         string
+}
+
+func firstNonEmptyAttr(attrs map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if v, ok := attrs[k]; ok && v != nil {
+			s := strings.TrimSpace(fmt.Sprint(v))
+			if s != "" && s != "<nil>" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
+// mxdpMetaByExternal reads registration and product attributes from the shared SiteMoment
+// mxdp_people table when available (so already-synced contacts show signup time immediately).
+func (s *Service) mxdpMetaByExternal() map[string]productPersonMeta {
+	out := map[string]productPersonMeta{}
+	if s.DB == nil {
+		return out
+	}
+	rows, err := s.DB.Query(`SELECT id, created_at, day, data FROM mxdp_people WHERE deleted = 0`)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, day, raw string
+		var createdAt int64
+		if err := rows.Scan(&id, &createdAt, &day, &raw); err != nil {
+			continue
+		}
+		m := productPersonMeta{}
+		if createdAt > 0 {
+			m.signedUpAt = time.Unix(createdAt, 0).UTC().Format(time.RFC3339)
+		} else if day != "" {
+			m.signedUpAt = day
+		}
+		if raw != "" {
+			var d struct {
+				Attributes map[string]any `json:"attributes"`
+			}
+			if json.Unmarshal([]byte(raw), &d) == nil && len(d.Attributes) > 0 {
+				if v := firstNonEmptyAttr(d.Attributes, "signed_up_at", "created_at", "registered_at"); v != "" && m.signedUpAt == "" {
+					m.signedUpAt = v
+				}
+				m.lastActiveAt = firstNonEmptyAttr(d.Attributes, "last_active_at", "last_seen_at", "last_login_at")
+				m.plan = firstNonEmptyAttr(d.Attributes, "plan", "tier", "subscription", "billing_plan")
+			}
+		}
+		if m.signedUpAt != "" || m.lastActiveAt != "" || m.plan != "" {
+			out[id] = m
+		}
+	}
+	return out
+}
+
+func (s *Service) enrichContactsMeta(ctx context.Context, rows []Row) {
+	if len(rows) == 0 {
+		return
+	}
+	identities, err := s.Rows(ctx, "identities")
+	if err != nil {
+		return
+	}
+	mxdp := s.mxdpMetaByExternal()
+	bySlug := map[string]productPersonMeta{}
+	for _, idRow := range identities {
+		if idRow.Values["Deleted"] == true {
+			continue
+		}
+		match := idRow.Text("Match")
+		if match != "auto" && match != "confirmed" {
+			continue
+		}
+		slug := idRow.Text("Contact")
+		if slug == "" {
+			continue
+		}
+		attrs := map[string]any{}
+		if raw := idRow.Text("Attributes"); raw != "" {
+			_ = json.Unmarshal([]byte(raw), &attrs)
+		}
+		cur := bySlug[slug]
+		if cur.signedUpAt == "" {
+			cur.signedUpAt = firstNonEmptyAttr(attrs, "signed_up_at", "created_at", "registered_at", "signed_up_day")
+		}
+		if cur.lastActiveAt == "" {
+			cur.lastActiveAt = firstNonEmptyAttr(attrs, "last_active_at", "last_seen_at", "last_login_at")
+		}
+		if cur.plan == "" {
+			cur.plan = firstNonEmptyAttr(attrs, "plan", "tier", "subscription", "billing_plan")
+		}
+		if ext := idRow.Text("External ID"); ext != "" {
+			if pm, ok := mxdp[ext]; ok {
+				if cur.signedUpAt == "" {
+					cur.signedUpAt = pm.signedUpAt
+				}
+				if cur.lastActiveAt == "" {
+					cur.lastActiveAt = pm.lastActiveAt
+				}
+				if cur.plan == "" {
+					cur.plan = pm.plan
+				}
+			}
+		}
+		bySlug[slug] = cur
+	}
+	for i := range rows {
+		slug := rows[i].Text("Slug")
+		if meta, ok := bySlug[slug]; ok {
+			if meta.signedUpAt != "" {
+				rows[i].Values["_signedUpAt"] = meta.signedUpAt
+			}
+			if meta.lastActiveAt != "" {
+				rows[i].Values["_lastActiveAt"] = meta.lastActiveAt
+			}
+			if meta.plan != "" {
+				rows[i].Values["_plan"] = meta.plan
+			}
+		}
+	}
 }
 
 // uniqueSlug is name's slug, with -2, -3, … until taken says it is free.

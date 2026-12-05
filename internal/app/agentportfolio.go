@@ -22,7 +22,7 @@ func (a AgentPortfolio) Portfolio(ctx context.Context, days int) (agent.Portfoli
 	}
 	for _, r := range p.Rows {
 		row := agent.PortfolioRow{Host: r.Host, Clicks: r.Clicks, PrevClicks: r.PrevClicks, Impressions: r.Impressions, PrevImpressions: r.PrevImpressions,
-			Sessions: r.Sessions, BingClicks: r.BingClicks, Health: r.Health, NewUsers: r.NewUsers, ActiveUsers: r.ActiveUsers, Errors: r.Errors,
+			Sessions: r.Sessions, AvgEngagementSeconds: r.AvgEngagementSeconds, EngagementRate: r.EngagementRate, BingClicks: r.BingClicks, Health: r.Health, NewUsers: r.NewUsers, ActiveUsers: r.ActiveUsers, Errors: r.Errors,
 			Rate5xx: r.Rate5xx, Sources: make([]agent.PortfolioSource, 0, len(r.Sources))}
 		for _, s := range r.Sources {
 			row.Sources = append(row.Sources, agent.PortfolioSource{Source: s.Source, Label: s.Label, State: s.State, NewestDay: s.NewestDay, Behind: s.Behind})

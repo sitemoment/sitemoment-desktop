@@ -84,7 +84,7 @@ func SiteIssues(r *CrawlResult) []Issue {
 			crawled[strings.Trim(u.Path, "/")] = true
 		}
 	}
-	var sitemapBroken, sitemapRedirect, sitemapNoindex, sitemapCanonical, brokenLinks, notInSitemap, missingTitle, failed []string
+	var sitemapBroken, sitemapRedirect, sitemapNoindex, sitemapCanonical, brokenLinks, notInSitemap, missingTitle, slowPages, wallOfText, failed []string
 	for _, p := range r.Pages {
 		switch {
 		case p.Error != "":
@@ -115,6 +115,12 @@ func SiteIssues(r *CrawlResult) []Issue {
 		if p.Title == "" {
 			missingTitle = append(missingTitle, p.URL)
 		}
+		if p.Indexable() && p.TimeMs >= 2000 {
+			slowPages = append(slowPages, fmt.Sprintf("%s (%d ms)", p.URL, p.TimeMs))
+		}
+		if p.Indexable() && p.Words >= 800 && p.H2Count == 0 {
+			wallOfText = append(wallOfText, fmt.Sprintf("%s (%d words)", p.URL, p.Words))
+		}
 	}
 
 	add("sitemap_broken", SeverityP0, "Sitemap lists pages that return errors",
@@ -141,6 +147,10 @@ func SiteIssues(r *CrawlResult) []Issue {
 		"These articles lead with the same phrase. Check they answer different questions; merge near-duplicates into one stronger page.", nil, overlaps)
 	add("not_in_sitemap", SeverityP2, "Crawlable pages missing from the sitemap",
 		"These indexable pages are linked on the site but not listed in any sitemap: "+sectionSummary(notInSitemap)+". Add them, or noindex them if they should not rank.", notInSitemap, nil)
+	add("slow_pages", SeverityP2, "Slow HTML response pages",
+		"These pages took over 2 seconds to respond, which raises bounce rate and lowers user dwell time.", slowPages, nil)
+	add("wall_of_text", SeverityP2, "Long pages without H2 subheadings",
+		"Long articles without H2 subheadings read like walls of text and hurt user dwell time; break sections up with clear H2s.", wallOfText, nil)
 	add("fetch_failed", SeverityP2, "Pages that could not be fetched",
 		"These URLs timed out or failed (DNS, TLS, size); check them by hand.", failed, nil)
 

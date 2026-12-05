@@ -14,6 +14,8 @@ import (
 // source is off, its budget is used up, or the upstream failed).
 var ErrDataUnavailable = errors.New("cloud: SiteMoment data is not available right now")
 
+var ErrDataUnsupported = errors.New("服务器暂不支持该数据，请稍后再试")
+
 var toolName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
 // Tool is one paid data tool in the catalog.
@@ -104,6 +106,9 @@ func (c *Client) dataCall(ctx context.Context, tool, query string, params map[st
 		return ce
 	case "data_unavailable", "data_budget", "upstream_error", "upstream_rate_limited":
 		return fmt.Errorf("%w (%s)", ErrDataUnavailable, ae.Code)
+	}
+	if ae.Status == http.StatusNotFound || ae.Code == "unknown_tool" {
+		return ErrDataUnsupported
 	}
 	return err
 }

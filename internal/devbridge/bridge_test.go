@@ -515,3 +515,36 @@ func TestDeletedSiteGrantDoesNotFollowReusedID(t *testing.T) {
 		t.Fatal("deleted grant followed reused ID", data(t, r))
 	}
 }
+
+func TestMatrixQueueAndFullBriefIncludeEdgeAndPSI(t *testing.T) {
+	b, s, _ := fixture(t)
+	authorize(t, b, s)
+	day := time.Now().Format(store.DayLayout)
+	must(t, b.Store.BindCloudflare(ctx, s.ID, "cf-1", "z1", s.Host))
+	must(t, b.Store.UpsertCFDaily(ctx, s.ID, []store.CFDailyRow{{
+		SiteID: s.ID, Day: day, Requests: 5000, CachedRequests: 1000, Status4xx: 600, Status5xx: 5,
+	}}))
+	_, e := b.Store.InsertPSIReport(ctx, store.PSIReport{
+		SiteID: s.ID, URL: "https://" + s.Host + "/", Strategy: "mobile", CheckedAt: time.Now().Unix(),
+		PerfScore: 48, LCPMs: 3600, TTFBMs: 500,
+	})
+	must(t, e)
+
+	mq := b.Call(ctx, "claude", "sm_matrix_queue", map[string]any{})
+	if mq.IsError {
+		t.Fatal(data(t, mq))
+	}
+	items := data(t, mq)["items"].([]any)
+	if len(items) < 2 {
+		t.Fatalf("expected edge + psi items in sm_matrix_queue, got %v", items)
+	}
+
+	fb := b.Call(ctx, "claude", "sm_full_brief", map[string]any{"site": s.Host, "days": 28})
+	if fb.IsError {
+		t.Fatal(data(t, fb))
+	}
+	fd := data(t, fb)
+	if fd["edge"] == nil || fd["performance"] == nil {
+		t.Fatalf("expected edge and performance in sm_full_brief, got %v", fd)
+	}
+}

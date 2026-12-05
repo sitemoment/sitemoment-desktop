@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useConfirmation } from "../components/ConfirmDialog";
 import { api, errText, onEvent } from "../api";
 import { fmtDate, fmtDateTime, outcomeText, taskStatusLabel } from "../format";
-import type { Site, TaskStatus, TaskView } from "../types";
+import type { Site, TaskConditionInput, TaskStatus, TaskView } from "../types";
 
 const sections: [string, TaskStatus[]][] = [["待确认（Agent 建议）", ["proposed"]], ["进行中", ["open"]], ["已结束", ["passed", "failed"]], ["已放弃 / 已忽略", ["dismissed"]]];
 const stateClass = { pass: "st-good", unmet: "st-warn", pending: "" } as const;
@@ -61,6 +61,13 @@ export function TasksPage({ site, openId, openRevision }: { site: Site; openId?:
   const [list, setList] = useState<TaskView[]>([]);
   const [auto, setAuto] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [title, setTitle] = useState("");
+  const [detail, setDetail] = useState("");
+  const [dueDays, setDueDays] = useState(28);
+  const [condKind, setCondKind] = useState<TaskConditionInput["kind"]>("keyword_position");
+  const [condTarget, setCondTarget] = useState("");
+  const [condValue, setCondValue] = useState("10");
   const locked = useRef(false);
   const [err, setErr] = useState("");
   const [loaded, setLoaded] = useState(false);
@@ -92,25 +99,95 @@ export function TasksPage({ site, openId, openRevision }: { site: Site; openId?:
   };
   const toggleAuto = () => api.setAutoAcceptTasks(!auto).then(() => setAuto(!auto), (e) => setErr(errText(e)));
 
+  const submitTask = async () => {
+    const cond: TaskConditionInput = { kind: condKind };
+    if (condKind === "keyword_position") {
+      cond.keyword = condTarget.trim();
+      cond.value = Number(condValue) || 10;
+    } else if (condKind === "page_indexed") {
+      cond.url = condTarget.trim() || `https://${site.host}/`;
+    } else if (condKind === "url_status") {
+      cond.url = condTarget.trim() || `https://${site.host}/`;
+      cond.status = Number(condValue) || 200;
+    } else {
+      cond.scope = condTarget.trim() ? "page" : "site";
+      if (condTarget.trim()) cond.url = condTarget.trim();
+      cond.metric = "clicks";
+      cond.op = "gte";
+      cond.value = Number(condValue) || 50;
+    }
+    await act(async () => {
+      await api.createTask?.(site.id, title.trim(), detail.trim(), dueDays, [cond]);
+      setTitle("");
+      setDetail("");
+      setCondTarget("");
+      setCreating(false);
+    }).catch(() => {});
+  };
+
   return (
     <>
       <div className="toolbar">
-        <span>任务由 Agent 建议，带可以自动判断的验收条件；每次同步和体检后自动复查。</span>
+        <span>任务带自动判断的验收条件；每次同步和体检后自动复查。</span>
         <span className="grow" />
         <label className="check"><input type="checkbox" checked={auto} onChange={toggleAuto} /> Agent 建议的任务直接开始</label>
+        <button className="btn primary" onClick={() => setCreating((v) => !v)}>{creating ? "收起表单" : "＋ 新建任务"}</button>
       </div>
       <div className="content">
         {err && <p className="error kw-msg">{err}</p>}
-        {openId && loaded && !list.some((t) => t.id === openId) && <p className="error kw-msg" role="alert">通知中的任务已删除或不属于当前站点。</p>}
-        {list.length === 0 && (
-          <div className="empty">还没有任务。在右侧问 Agent，比如「这个词怎么进前 10？」，它会把建议变成带验收条件的任务。</div>
+        {creating && (
+          <section className="panel">
+            <h2>新建增长跟踪任务</h2>
+            <div className="task-form">
+              <div className="task-form-grid">
+                <label>任务标题
+                  <input className="input" placeholder="如：将 podcast cover maker 推入前 10" value={title} onChange={(e) => setTitle(e.target.value)} />
+                </label>
+                <label>验收周期（天）
+                  <select value={dueDays} onChange={(e) => setDueDays(Number(e.target.value))}>
+                    {[14, 28, 60, 90].map((d) => <option key={d} value={d}>{d} 天</option>)}
+                  </select>
+                </label>
+              </div>
+              <div className="task-form-grid">
+                <label>验收类型
+                  <select value={condKind} onChange={(e) => setCondKind(e.target.value as TaskConditionInput["kind"])}>
+                    <option value="keyword_position">关键词 GSC 平均排名低于目标</option>
+                    <option value="metric">GSC 点击量达到目标（全站或页面）</option>
+                    <option value="page_indexed">指定页面被 Google 收录</option>
+                    <option value="url_status">指定网址返回状态码（200 / 301）</option>
+                  </select>
+                </label>
+                <label>{condKind === "keyword_position" ? "目标关键词" : condKind === "metric" ? "页面完整网址（留空代表全站）" : "完整网址"}
+                  <input className="input" placeholder={condKind === "keyword_position" ? "podcast cover maker" : `https://${site.host}/...`} value={condTarget} onChange={(e) => setCondTarget(e.target.value)} />
+                </label>
+                {condKind !== "page_indexed" && (
+                  <label>{condKind === "keyword_position" ? "目标排名上限（如 10）" : condKind === "url_status" ? "期望 HTTP 状态码" : "目标点击数"}
+                    <input className="input" type="number" value={condValue} onChange={(e) => setCondValue(e.target.value)} />
+                  </label>
+                )}
+              </div>
+              <label>改动说明（可选）
+                <input className="input" placeholder="记录改了哪几个标题、扩充了哪段内容或加了哪些内链" value={detail} onChange={(e) => setDetail(e.target.value)} />
+              </label>
+              <div className="row">
+                <span className="grow" />
+                <button className="btn" onClick={() => setCreating(false)}>取消</button>
+                <button className="btn primary" disabled={busy || !title.trim()} onClick={submitTask}>创建并开始计时</button>
+              </div>
+            </div>
+          </section>
         )}
-        {sections.map(([title, statuses]) => {
+        {openId && loaded && !list.some((t) => t.id === openId) && <p className="error kw-msg" role="alert">通知中的任务已删除或不属于当前站点。</p>}
+        {list.length === 0 && !creating && (
+          <div className="empty">还没有任务。点击右上角「＋ 新建任务」，或在右侧问 Agent（如「这个词怎么进前 10？」）自动生成带验收条件的任务。</div>
+        )}
+        {sections.map(([secTitle, statuses]) => {
           const items = list.filter((t) => statuses.includes(t.status));
           if (items.length === 0) return null;
           return (
-            <section className="panel" key={title}>
-              <h2>{title} <span className="mono">{items.length}</span></h2>
+            <section className="panel" key={secTitle}>
+              <h2>{secTitle} <span className="mono">{items.length}</span></h2>
               <ul className="task-list">{items.map((t) => <TaskCard key={t.id} highlighted={t.id === openId} t={t} busy={busy} act={act} />)}</ul>
             </section>
           );

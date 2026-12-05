@@ -41,6 +41,7 @@ const commands: Record<string, (a: Args) => Promise<unknown>> = {
   app_call: (a) => limited(() => AppService.Call(str(a.root), str(a.action), (a.args as Args) ?? {})),
   workspace_open: (a) => AppService.OpenWorkspace(str(a.path), Boolean(a.create), str(a.template)),
   workspace_open_default: () => AppService.OpenDefaultWorkspace(),
+  workspace_open_site: (a) => AppService.OpenSiteWorkspace(str(a.host), Array.isArray(a.projects) ? (a.projects as string[]) : []),
   workspace_reveal: (a) => SystemService.RevealWorkspace(str(a.root)),
   open_external: (a) => SystemService.OpenExternal(str(a.root), str(a.url), str(a.path)),
   clipboard_write: (a) => Clipboard.SetText(str(a.text)),

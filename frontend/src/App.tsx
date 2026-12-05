@@ -1,8 +1,10 @@
 import { CancelError } from "@wailsio/runtime";
 import { lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { api, errText, onEvent } from "./api";
+import { askAgentEvent, type AskAgentDetail } from "./agent/ask";
 import { openSettingsEvent, outreachProjectsChanged } from "./outreach-projects";
 import { TabWorkspace } from "./TabWorkspace";
+import { AgentPanel } from "./agent/AgentPanel";
 import { TabBar } from "./components/TabBar";
 import { SitePicker } from "./components/SitePicker";
 import { SiteHeader } from "./components/SiteHeader";
@@ -76,14 +78,21 @@ export default function App() {
   useEffect(() => {
     if (outreach) setOutreachMounted(true);
   }, [outreach]);
-  // Each site's other projects in 外联 (站点设置 → 外联), by host; its own project is its host.
+  // Each site's other projects in 外联 (站点设置 → 外联), and per-domain default SMTP sender account, by host.
   const [outreachProjects, setOutreachProjects] = useState<Record<string, string[]>>({});
+  const [outreachSiteSmtp, setOutreachSiteSmtp] = useState<Record<string, string>>({});
+  const [outreachRoot, setOutreachRoot] = useState("");
   useEffect(() => {
-    const reload = () =>
+    const reload = () => {
       void Promise.resolve()
         .then(() => api.outreachProjects())
         .then((byHost) => setOutreachProjects(byHost ?? {}))
         .catch(() => {});
+      void Promise.resolve()
+        .then(() => api.outreachSiteSmtp?.())
+        .then((byHost) => setOutreachSiteSmtp(byHost ?? {}))
+        .catch(() => {});
+    };
     reload();
     window.addEventListener(outreachProjectsChanged, reload);
     // 外联's 「连接邮箱」 and the like open a category of the global settings.
@@ -156,6 +165,7 @@ export default function App() {
         if (seq === accountRequest.current) accountPending.current = false;
       });
   }, [acceptAccount]);
+  useEffect(() => onEvent("account:changed", refreshAccount), [refreshAccount]);
   useEffect(() => {
     const retry = () => {
       if (accountFailed.current) refreshAccount();
@@ -364,6 +374,24 @@ export default function App() {
       localStorage.setItem("agentOpen", o ? "0" : "1");
       return !o;
     });
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      const detail = (e as CustomEvent<AskAgentDetail>).detail;
+      if (!detail?.prompt) return;
+      setSettings(null);
+      setCollectorsOpen(false);
+      setAgentOpen(true);
+      localStorage.setItem("agentOpen", "1");
+      if (detail.siteId && detail.siteId > 0) {
+        const cur = latestNavigation.current.tabs.find((t) => t.id === latestNavigation.current.activeTab);
+        if (!cur || cur.kind !== "site" || cur.siteId !== detail.siteId) {
+          dispatchTabs({ type: "open", target: { kind: "site", siteId: detail.siteId } });
+        }
+      }
+    };
+    window.addEventListener(askAgentEvent, onAsk);
+    return () => window.removeEventListener(askAgentEvent, onAsk);
+  }, []);
   // Model token charges are separate from tool credits. Listen here so a
   // completed, stopped or failed turn refreshes the balance even with Agent closed.
   useEffect(
@@ -434,7 +462,6 @@ export default function App() {
             ⚙ 设置
           </button>
           <button
-            hidden={outreach && !settings}
             className={"agent-toggle" + (agentOpen ? " on" : "")}
             title={agentOpen ? "收起 Agent" : "打开 Agent"}
             onClick={toggleAgent}
@@ -455,32 +482,43 @@ export default function App() {
               onPick={() => setPicker("replace")}
             />
             <nav className="side-nav" aria-label="主导航">
-              {(tab.kind === "all" ? allPages : sitePages).map(([page, icon, label]) => (
-                <button
-                  key={page}
-                  aria-current={!collectorsOpen && tab.page === page ? "page" : undefined}
-                  onClick={() => {
-                    setCollectorsOpen(false);
-                    updateTab(tab.id, { page });
-                  }}
-                >
-                  <span aria-hidden="true">{icon}</span>
-                  {label}
-                  {page === "health" && site && scores[site.id] && (
-                    <small>
-                      {scores[site.id].p0 > 0 && <span className="st-bad">P0 {scores[site.id].p0}</span>}{" "}
-                      {scores[site.id].p1 > 0 && <span className="st-warn">P1 {scores[site.id].p1}</span>}
-                    </small>
-                  )}
-                  {page === "tasks" && <TaskBadge siteId={site?.id} />}
-                </button>
-              )).flatMap((button, i) => {
-                const page = (tab.kind === "all" ? allPages : sitePages)[i][0];
-                if (page !== "outreach") return [button];
-                // 今日 / 人 / 名单 under 外联.
+              {(tab.kind === "all" ? allPages : sitePages).flatMap(([page, icon, label]) => {
+                const groupLabel =
+                  tab.kind === "site"
+                    ? page === "search"
+                      ? "数据洞察"
+                      : page === "outreach"
+                        ? "增长执行"
+                        : page === "tasks"
+                          ? "复盘与设置"
+                          : null
+                    : null;
+                const button = (
+                  <button
+                    key={page}
+                    aria-current={!collectorsOpen && tab.page === page ? "page" : undefined}
+                    onClick={() => {
+                      setCollectorsOpen(false);
+                      updateTab(tab.id, { page });
+                    }}
+                  >
+                    <span aria-hidden="true">{icon}</span>
+                    {label}
+                    {page === "health" && site && scores[site.id] && (
+                      <small>
+                        {scores[site.id].p0 > 0 && <span className="st-bad">P0 {scores[site.id].p0}</span>}{" "}
+                        {scores[site.id].p1 > 0 && <span className="st-warn">P1 {scores[site.id].p1}</span>}
+                      </small>
+                    )}
+                    {page === "tasks" && <TaskBadge siteId={site?.id} />}
+                  </button>
+                );
+                const head = groupLabel ? <div key={`grp-${page}`} className="nav-group">{groupLabel}</div> : null;
+                if (page !== "outreach") return head ? [head, button] : [button];
                 return [
+                  ...(head ? [head] : []),
                   button,
-                  ...outreachPages.map(([sub, label]) => (
+                  ...outreachPages.map(([sub, subLabel]) => (
                     <button
                       key={`outreach-${sub}`}
                       className="sub"
@@ -491,7 +529,7 @@ export default function App() {
                         setOutreachRequest((r) => ({ page: sub, id: (r?.id ?? 0) + 1 }));
                       }}
                     >
-                      {label}
+                      {subLabel}
                       {sub === "today" && !!outreachState?.today && <small>{outreachState.today}</small>}
                       {sub === "people" && outreachState && <small>{outreachState.people}</small>}
                     </button>
@@ -506,6 +544,16 @@ export default function App() {
                 onClick={() => setCollectorsOpen((v) => !v)}
               >
                 ⧉ 采集器 <small>{collect?.today.reduce((n, item) => n + item.count, 0) ?? 0} 次 / 今天</small>
+              </button>
+              <button
+                className="collector-link"
+                aria-current={settings !== null ? "page" : undefined}
+                onClick={() => {
+                  setCollectorsOpen(false);
+                  setSettings((open) => (open ? null : "数据源账号"));
+                }}
+              >
+                ⚙ 全局设置 <small>数据源 · AI</small>
               </button>
               <div className="acct">
                 {account?.signedIn ? (
@@ -627,29 +675,51 @@ export default function App() {
             )}
             {outreachMounted && (
               <div className="outreach-area" hidden={!outreach || settings !== null}>
-                <Suspense
-                  fallback={
-                    <div className="toolbar" role="status">
-                      正在加载外联…
-                    </div>
-                  }
-                >
-                  <OutreachRoot
-                    active={outreach && !settings}
-                    request={outreachRequest}
-                    onState={setOutreachState}
-                    onProjectCreated={async (host, project) => {
-                      const byHost = await api.outreachProjects();
-                      const list = byHost[host] ?? [];
-                      if (!list.includes(project)) await api.saveOutreachProjects({ ...byHost, [host]: [...list, project] });
-                    }}
-                    site={
-                      site
-                        ? { host: site.host, projects: [site.host, ...(outreachProjects[site.host] ?? []).filter((p) => p !== site.host)] }
-                        : null
+                <div className="outreach-main">
+                  <Suspense
+                    fallback={
+                      <div className="toolbar" role="status">
+                        正在加载外联…
+                      </div>
                     }
-                  />
-                </Suspense>
+                  >
+                    <OutreachRoot
+                      active={outreach && !settings}
+                      request={outreachRequest}
+                      onState={setOutreachState}
+                      onRootChange={setOutreachRoot}
+                      onProjectCreated={async (host, project) => {
+                        const byHost = await api.outreachProjects();
+                        const list = byHost[host] ?? [];
+                        if (!list.includes(project)) await api.saveOutreachProjects({ ...byHost, [host]: [...list, project] });
+                      }}
+                      site={
+                        site
+                          ? {
+                              host: site.host,
+                              projects: [site.host, ...(outreachProjects[site.host] ?? []).filter((p) => p !== site.host)],
+                              defaultSmtp: outreachSiteSmtp[site.host] || "",
+                            }
+                          : null
+                      }
+                    />
+                  </Suspense>
+                </div>
+                {agentOpen && (
+                  <div className="tab-agent">
+                    <AgentPanel
+                      site={site}
+                      tabScope={tab.kind}
+                      active={outreach && !settings}
+                      cwdOverride={outreachRoot}
+                      account={account}
+                      modelRev={modelRev}
+                      onOpenSettings={() => setSettings("AI 模型")}
+                      onOpenCliSettings={() => setSettings("CLI Agent")}
+                      onSiteChanged={reloadSites}
+                    />
+                  </div>
+                )}
               </div>
             )}
           </div>

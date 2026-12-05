@@ -23,6 +23,7 @@ const (
 	CodeCanonical     = "canonical_changed"
 	CodeClicksDrop    = "gsc_clicks_drop"
 	CodeImprDrop      = "gsc_impressions_drop"
+	CodeDwellDrop     = "ga_dwell_drop"
 	CodeNotIndexed    = "not_indexed"
 	CodeRobotsBlocked = "robots_blocks_site"
 )
@@ -45,12 +46,15 @@ var texts = map[string]text{
 	"cannibalization":             {"页面自相竞争（抢同一个词）", "这些页面的标题或 H1 以同一个短语开头，在抢同一个查询。选一个页面主打这个短语，其余的换角度重写。"},
 	"overlapping_posts":           {"文章主题重叠", "这些文章以同一个短语开头。确认它们回答的是不同的问题；几乎重复的合并成一篇更强的。"},
 	"not_in_sitemap":              {"能抓到但没进 sitemap 的页面", "这些可索引的页面站内有链接，但不在任何 sitemap 里。加进去；不想排名的就加 noindex。"},
+	"slow_pages":                  {"首屏响应过慢的页面（>2 秒）", "这些页面 HTML 返回耗时超过 2 秒，会显著拉高跳出率、缩短停留时长。检查服务端渲染、数据库查询或开启边缘缓存。"},
+	"wall_of_text":                {"长文缺少 H2 小标题（文字墙）", "超过 800 词但没有任何 <h2> 分节，访客扫读困难、容易直接跳回搜索结果。加上清晰的 H2 小标题、列表或 FAQ 提升停留时长。"},
 	"fetch_failed":                {"抓取失败的页面", "这些网址超时或失败（DNS、TLS、太大），请手工检查。"},
 	CodeLost:                      {"以前正常、现在报错的页面", "这些网址之前的体检返回正常，现在报错且没有跳转。恢复页面，或者 301 到最接近的正常页面（括号里是建议的目标）。"},
 	CodeNewNoindex:                {"新出现的 noindex", "这些页面上次体检还能被索引，现在带了 noindex（meta robots 或 X-Robots-Tag），会从谷歌里消失。不是故意的就立刻去掉。"},
 	CodeCanonical:                 {"canonical 变了", "这些页面的 canonical 和上次体检不一样。确认是有意的；指错了会让谷歌改收录别的网址。"},
 	CodeClicksDrop:                {"谷歌点击明显下降", "先用 GSC 数据看哪些查询和页面掉得最多，再对照这段时间的改动（改版、改标题、删页面、换网址）。"},
 	CodeImprDrop:                  {"谷歌展示明显下降", "展示下降通常是排名或收录出了问题：看掉得最多的查询排名变了多少，以及「谷歌没有收录的页面」。"},
+	CodeDwellDrop:                 {"站内停留时长明显下降", "GA4 平均互动停留时长较上期跌超 30%。到「流量」页检查高会话低停留的着陆页，优化首屏交互钩子、加载速度与内容匹配度。"},
 	CodeNotIndexed:                {"谷歌没有收录的页面", "Search Console 网址检查说这些可索引的页面不在谷歌上（括号里是原因）。先确认内容有独特价值、站内有链接，再在 Search Console 请求编入索引。"},
 }
 

@@ -49,41 +49,43 @@
   --term-fg: #2b2d33;
 }
 
-/* Dark: Linear */
+/* Dark: aligned with SiteMoment main dark palette */
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0f1011;
-  --bg-side: #0b0b0c;
-  --bg-sub: #151618;
-  --bg-hover: #1b1c1f;
-  --bg-active: #222327;
-  --bg-overlay: rgba(0, 0, 0, 0.55);
-  --line: #1f2023;
-  --line-strong: #2a2b2f;
-  --text: #e8e8ea;
-  --text-2: #9b9ca3;
-  --text-3: #62636b;
-  --accent: #7c7ff5;
-  --accent-soft: #1e1f3a;
-  --accent-text: #a5a7ff;
-  --focus: rgba(124, 127, 245, 0.45);
+  --bg: #0b0e14;
+  --bg-side: #0e131b;
+  --bg-sub: #121721;
+  --bg-hover: #192130;
+  --bg-active: #1e293b;
+  --bg-overlay: rgba(0, 0, 0, 0.58);
+  --line: #232d3f;
+  --line-strong: #2d3a52;
+  --text: #e6edf3;
+  --text-2: #9aa7b8;
+  --text-3: #687689;
+  --accent: #1399b0;
+  --accent-soft: rgba(19, 153, 176, 0.16);
+  --accent-text: #5fd0e2;
+  --brand: #1399b0;
+  --brand-hover: #17b2cc;
+  --focus: rgba(19, 153, 176, 0.45);
   --shadow: none;
-  --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.05), 0 16px 48px rgba(0, 0, 0, 0.5);
+  --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.05), 0 16px 48px rgba(0, 0, 0, 0.55);
   --card: var(--bg-sub);
-  --green: #13261b;
-  --green-t: #5fd38d;
-  --amber: #2a2112;
-  --amber-t: #f0b450;
-  --red: #2c1516;
-  --red-t: #f27a7a;
-  --violet: #1f1b33;
-  --violet-t: #b3a4ff;
-  --blue: #121e33;
-  --blue-t: #7fb0ff;
-  --gray: #1d1e21;
-  --gray-t: #a3a4ab;
-  --term-bg: #0a0a0b;
-  --term-fg: #c9cad0;
+  --green: rgba(63, 185, 80, 0.14);
+  --green-t: #3fb950;
+  --amber: rgba(210, 153, 34, 0.14);
+  --amber-t: #f0be4d;
+  --red: rgba(248, 81, 73, 0.15);
+  --red-t: #ff7b72;
+  --violet: rgba(147, 112, 219, 0.16);
+  --violet-t: #c4b5fd;
+  --blue: rgba(56, 139, 253, 0.16);
+  --blue-t: #79c0ff;
+  --gray: #192130;
+  --gray-t: #9aa7b8;
+  --term-bg: #090c11;
+  --term-fg: #c9d1d9;
 }
 
 [data-density="comfortable"],

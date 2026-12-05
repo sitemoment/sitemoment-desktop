@@ -103,7 +103,7 @@ it("routes four GSC KPIs and Bing to search, and GA4 to traffic, including tiles
   const buttons = container.querySelectorAll<HTMLButtonElement>(".kpi-button");
   expect(buttons).toHaveLength(6);
   for (let i = 0; i < 4; i++) await click(buttons[i]);
-  expect(onOpenSearch.mock.calls).toEqual([["google"], ["google"], ["google"], ["google"]]);
+  expect(onOpenSearch.mock.calls).toEqual([["google"], ["google", "impressions"], ["google"], ["google"]]);
   expect(buttons[3].querySelector(".delta.up")).not.toBeNull();
   await click(buttons[4]);
   expect(onOpenTraffic).toHaveBeenCalledOnce();

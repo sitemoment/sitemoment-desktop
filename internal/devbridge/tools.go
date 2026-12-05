@@ -29,8 +29,10 @@ func definitions() []definition {
 		fields["limit"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "default": 20}
 		defs = append(defs, definition{name, desc, map[string]any{"type": "object", "properties": fields, "required": append([]string{}, required...), "additionalProperties": false}})
 	}
-	add("sm_sites", "本机已授权站点、数据源、最新日期和关联仓库。", map[string]any{})
-	add("sm_fix_queue", "按 P0/P1/P2 排序的体检、当前版本错误、慢接口/5xx、AI 失败和搜索机会，每条含稳定 id 和验证方法。", map[string]any{"kinds": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"seo", "error", "performance", "ai", "search"}}}, "include_fixed_pending": prop("boolean")})
+	add("sm_sites", "本机已授权站点、数据源（含 GSC/GA4/Bing/产品/Cloudflare）、最新日期和关联仓库。", map[string]any{})
+	add("sm_matrix_queue", "跨所有已授权矩阵站点的全局优先优化队列（含站点域名与本地 repoPath），按止血(P0/5xx/4xx)→留存提速(低停留/LCP/缓存)→搜索增量排序，直接告诉 Claude 今天先优化哪个仓库。", map[string]any{"kinds": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"seo", "error", "performance", "ai", "search", "retention", "edge"}}}})
+	add("sm_full_brief", "单站全链路快照：一次返回 Cloudflare 边缘(请求/缓存/4xx/5xx) + PageSpeed 移动端(性能分/LCP/TTFB/提速项) + GSC 搜索获客 + GA4 停留时长与低停留页 + 体检分数，避免漏看任何数据源。", map[string]any{"days": map[string]any{"type": "integer", "enum": []any{7, 28, 90}}})
+	add("sm_fix_queue", "按 P0/P1/P2 排序的体检、当前版本错误、慢接口/5xx、PageSpeed 慢页、Cloudflare 4xx/低缓存、GA4 低停留页、AI 失败和搜索机会，每条含稳定 id 和验证方法。", map[string]any{"kinds": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"seo", "error", "performance", "ai", "search", "retention", "edge"}}}, "include_fixed_pending": prop("boolean")})
 	add("sm_item", "待修项证据；错误实时读取已隐去的样本和调用栈。", map[string]any{"id": prop("string")}, "id")
 	add("sm_page", "页面最近抓取、28 天搜索数据、前 20 个查询词、GA4 着陆会话、收录和问题。", map[string]any{"url": prop("string")}, "url")
 	add("sm_search_data", "复用 Agent 本机 GSC/GA4/Bing 查询，支持维度、筛选、日期、排序和周期比较。", map[string]any{"source": map[string]any{"type": "string", "enum": []string{"gsc", "ga4", "bing"}}, "dimension": prop("string"), "days": prop("integer"), "from": prop("string"), "to": prop("string"), "contains": prop("string"), "exclude": prop("string"), "orderBy": prop("string"), "asc": prop("boolean"), "compare": prop("boolean")}, "source")
@@ -41,6 +43,8 @@ func definitions() []definition {
 }
 func (b *Bridge) run(ctx context.Context, s store.Site, name string, a map[string]any) (any, error) {
 	switch name {
+	case "sm_full_brief":
+		return b.fullBrief(ctx, s, a)
 	case "sm_fix_queue":
 		rows, notes, e := b.queue(ctx, s)
 		if e != nil {

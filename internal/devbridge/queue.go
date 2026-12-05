@@ -145,6 +145,142 @@ func (b *Bridge) queue(ctx context.Context, s store.Site) ([]Item, []string, err
 		return nil, nil, e
 	}
 	out = append(out, extra...)
+
+	// PageSpeed / CrUX mobile bottlenecks
+	if psiReps, pe := b.Store.LatestPSIReports(ctx, s.ID, "mobile"); pe == nil {
+		for _, r := range psiReps {
+			if r.Error != "" {
+				continue
+			}
+			lcp := r.CrUXLCPMs
+			if lcp <= 0 {
+				lcp = r.LCPMs
+			}
+			if lcp <= 2500 && (r.PerfScore == 0 || r.PerfScore >= 65) {
+				continue
+			}
+			prio := "P2"
+			if lcp > 4000 || (r.PerfScore > 0 && r.PerfScore < 45) {
+				prio = "P1"
+			}
+			topOpp := ""
+			if len(r.Opportunities) > 0 {
+				topOpp = fmt.Sprintf("最大优化项：%s（约省 %.0fms）", r.Opportunities[0].Title, r.Opportunities[0].SavingsMs)
+			}
+			out = append(out, Item{
+				ID:         stableID("psi", s.Host+"\x00"+r.URL),
+				Kind:       "performance",
+				Priority:   prio,
+				Title:      fmt.Sprintf("移动端首屏偏慢：LCP %.2fs（性能分 %d）", lcp/1000, r.PerfScore),
+				Where:      map[string]any{"url": r.URL},
+				Evidence:   map[string]any{"perfScore": r.PerfScore, "seoScore": r.SEOScore, "lcpMs": lcp, "inpMs": r.INPMs, "cls": r.CLS, "ttfbMs": r.TTFBMs, "cruxCategory": r.CrUXCategory, "opportunities": r.Opportunities},
+				Suggestion: strings.TrimSpace("优化首屏关键渲染路径、预加载 LCP 图片、拆分阻塞 JS 并检查服务端 TTFB。" + topOpp),
+				Verify:     map[string]any{"tool": "sm_page_speed", "args": map[string]any{"site": s.Host, "url": r.URL, "strategy": "mobile"}},
+				Status:     "open",
+				score:      lcp + float64(100-r.PerfScore)*30,
+			})
+		}
+	}
+
+	// Cloudflare Free edge 5xx / 4xx / low cache hit rate
+	if s.CFZoneID != "" {
+		if cfLatest, ce := b.Store.LatestCFDay(ctx, s.ID); ce == nil && cfLatest != "" {
+			if t, pe := time.Parse(store.DayLayout, cfLatest); pe == nil {
+				cfFrom := t.AddDate(0, 0, -6).Format(store.DayLayout)
+				if rows, re := b.Store.CFDailyRange(ctx, s.ID, cfFrom, cfLatest); re == nil && len(rows) > 0 {
+					var reqs, cached, s4xx, s5xx, threats int64
+					for _, r := range rows {
+						reqs += r.Requests
+						cached += r.CachedRequests
+						s4xx += r.Status4xx
+						s5xx += r.Status5xx
+						threats += r.Threats
+					}
+					if reqs > 0 {
+						r5 := float64(s5xx) / float64(reqs)
+						r4 := float64(s4xx) / float64(reqs)
+						hit := float64(cached) / float64(reqs)
+						if s5xx >= 20 && r5 >= 0.01 {
+							out = append(out, Item{
+								ID:         stableID("cf:5xx", s.Host),
+								Kind:       "edge",
+								Priority:   "P0",
+								Title:      fmt.Sprintf("Cloudflare 近 7 天 5xx 偏高：%d 次（%.2f%%）", s5xx, r5*100),
+								Where:      map[string]any{"zone": s.CFZoneName, "host": s.Host},
+								Evidence:   map[string]any{"from": cfFrom, "to": cfLatest, "requests": reqs, "status5xx": s5xx, "rate5xx": r5},
+								Suggestion: "排查源站 5xx 故障、超时或上游网关错误，结合产品错误日志定位根因。",
+								Verify:     map[string]any{"how": "修复上线后重新同步 Cloudflare，确认 5xx 占比降到 0.5% 以下"},
+								Status:     "open",
+								score:      r5*1e7 + float64(s5xx),
+							})
+						}
+						if s4xx >= 500 && r4 >= 0.05 {
+							out = append(out, Item{
+								ID:         stableID("cf:4xx", s.Host),
+								Kind:       "edge",
+								Priority:   "P1",
+								Title:      fmt.Sprintf("Cloudflare 近 7 天 4xx 异常偏高：%d 次（%.1f%%）", s4xx, r4*100),
+								Where:      map[string]any{"zone": s.CFZoneName, "host": s.Host},
+								Evidence:   map[string]any{"from": cfFrom, "to": cfLatest, "requests": reqs, "status4xx": s4xx, "rate4xx": r4, "threats": threats},
+								Suggestion: "检查站内死链、旧静态资源路径或缺失的 favicon/manifest/API 路由，为有效旧路径补 301 重定向。",
+								Verify:     map[string]any{"how": "上线后重新同步 Cloudflare，观察 4xx 占比回落到 3% 以下"},
+								Status:     "open",
+								score:      r4*1e5 + float64(s4xx)/10,
+							})
+						}
+						if reqs >= 500 && hit < 0.35 {
+							out = append(out, Item{
+								ID:         stableID("cf:cache", s.Host),
+								Kind:       "edge",
+								Priority:   "P2",
+								Title:      fmt.Sprintf("Cloudflare 缓存命中率偏低：%.1f%%（近 7 天）", hit*100),
+								Where:      map[string]any{"zone": s.CFZoneName, "host": s.Host},
+								Evidence:   map[string]any{"from": cfFrom, "to": cfLatest, "requests": reqs, "cachedRequests": cached, "cacheHitRate": hit},
+								Suggestion: "为公开页面与静态资源补齐 Cache-Control / CDN-Cache-Control 响应头或配置 Cloudflare Cache Rules。",
+								Verify:     map[string]any{"how": "上线后对比 Cloudflare 缓存命中率与 PageSpeed TTFB"},
+								Status:     "open",
+								score:      (1 - hit) * 5000,
+							})
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// GA4 low-dwell / high-bounce landing pages
+	if gaLatest, ge := b.Store.LatestDay(ctx, s.ID, "ga", "date"); ge == nil && gaLatest != "" {
+		if t, pe := time.Parse(store.DayLayout, gaLatest); pe == nil {
+			gaFrom := t.AddDate(0, 0, -27).Format(store.DayLayout)
+			gaPrevTo := t.AddDate(0, 0, -28)
+			gaPrevFrom := gaPrevTo.AddDate(0, 0, -27).Format(store.DayLayout)
+			if lowDwell, le := b.Store.LowDwellLandings(ctx, s.ID, gaFrom, gaLatest, gaPrevFrom, gaPrevTo.Format(store.DayLayout), 5); le == nil {
+				for _, l := range lowDwell {
+					u := "https://" + s.Host + l.Path
+					if !strings.HasPrefix(l.Path, "/") {
+						u = "https://" + s.Host + "/" + l.Path
+					}
+					prio := "P2"
+					if l.Sessions >= 50 && (l.BounceRate >= 0.70 || (l.AvgEngagementSeconds > 0 && l.AvgEngagementSeconds < 15)) {
+						prio = "P1"
+					}
+					out = append(out, Item{
+						ID:         stableID("retention:dwell", s.Host+"\x00"+l.Path),
+						Kind:       "retention",
+						Priority:   prio,
+						Title:      fmt.Sprintf("着陆页留存偏弱：%s（%.0f 会话，停留 %.0fs，跳出 %.1f%%）", l.Path, l.Sessions, l.AvgEngagementSeconds, l.BounceRate*100),
+						Where:      map[string]any{"url": u, "path": l.Path},
+						Evidence:   map[string]any{"from": gaFrom, "to": gaLatest, "sessions": l.Sessions, "avgEngagementSeconds": l.AvgEngagementSeconds, "engagementRate": l.EngagementRate, "bounceRate": l.BounceRate},
+						Suggestion: "检查该页首屏价值传达、互动钩子、H2 分段可读性与搜索意图匹配度，避免文字墙和慢加载劝退。",
+						Verify:     verifyURL(s, u),
+						Status:     "open",
+						score:      l.Sessions * l.BounceRate * 20,
+					})
+				}
+			}
+		}
+	}
+
 	sort.Slice(out, func(i, j int) bool {
 		a, c := out[i], out[j]
 		if a.Priority != c.Priority {
@@ -166,12 +302,16 @@ func kindOrder(k string) int {
 		return 0
 	case "error":
 		return 1
-	case "performance":
+	case "edge":
 		return 2
-	case "ai":
+	case "performance":
 		return 3
+	case "retention":
+		return 4
+	case "ai":
+		return 5
 	}
-	return 4
+	return 6
 }
 func repoFile(root, file string) string {
 	if file == "" {

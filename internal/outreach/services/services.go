@@ -63,6 +63,38 @@ func (s *AppService) OpenDefaultWorkspace(ctx context.Context) (map[string]any, 
 	return s.App.OpenDefault(ctx, home)
 }
 
+// OpenSiteWorkspace opens the dedicated per-domain outreach workspace under
+// <DataDir>/sites/<host>/outreach, migrating matching legacy records on first open.
+func (s *AppService) OpenSiteWorkspace(ctx context.Context, host string, projects []string) (map[string]any, error) {
+	return s.App.OpenSiteWorkspace(ctx, host, projects)
+}
+
+// SiteWorkspacePath returns the physical directory path of host's isolated outreach workspace.
+func (s *AppService) SiteWorkspacePath(host string) string {
+	return s.App.SiteWorkspaceDir(host)
+}
+
+// SMTPAccounts lists globally configured SMTP sender accounts for per-domain defaults.
+func (s *AppService) SMTPAccounts(ctx context.Context) ([]map[string]any, error) {
+	if s.Unavailable != "" {
+		return []map[string]any{}, nil
+	}
+	list, err := s.App.SMTPAccountsList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]map[string]any, 0, len(list))
+	for _, a := range list {
+		out = append(out, map[string]any{
+			"id":       a.ID,
+			"name":     a.Name,
+			"settings": a.Settings,
+			"status":   a.Status,
+		})
+	}
+	return out, nil
+}
+
 // Projects are the projects of the last workspace, for a site's 外联 settings.
 func (s *AppService) Projects(ctx context.Context) ([]string, error) {
 	if s.Unavailable != "" {

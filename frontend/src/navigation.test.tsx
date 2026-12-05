@@ -99,7 +99,7 @@ it("replaces a tab, selects existing tabs, supports keyboard switching and keeps
 
 it("routes an unbound source to its settings row, restores the underlying page after global settings, and closes deleted site tabs", async () => {
   await render(); await click("流量"); await click("去站点设置绑定", active());
-  expect(active().querySelectorAll('[data-source]')).toHaveLength(4);
+  expect(active().querySelectorAll('[data-source]')).toHaveLength(5);
   expect(document.activeElement?.getAttribute("data-source")).toBe("ga");
   await click("搜索"); const first = active();
   await click("⚙ 设置"); expect(first.hidden).toBe(true);

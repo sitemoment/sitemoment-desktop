@@ -123,7 +123,7 @@ type Tile struct {
 	Current  float64   `json:"current"`
 	Previous float64   `json:"previous"`
 	Daily    []float64 `json:"daily"`
-	// Unit is "" for a count and "pct" for a ratio (0–1).
+	// Unit is "" for a count, "pct" for a ratio (0–1), and "sec" for seconds.
 	Unit string `json:"unit,omitempty"`
 	// LowerBetter marks metrics where a drop is good (errors, 5xx).
 	LowerBetter bool `json:"lowerBetter,omitempty"`
@@ -196,6 +196,34 @@ func (o *OverviewService) tilesEnding(ctx context.Context, site store.Site, days
 		}
 		tile.Daily = fillValues(from, to, pts)
 		out = append(out, tile)
+		if s.source == "ga" {
+			curTot, err := o.Store.GATotals(ctx, site.ID, w.From, w.To)
+			if err != nil {
+				return nil, err
+			}
+			prevTot, err := o.Store.GATotals(ctx, site.ID, w.PrevFrom, w.PrevTo)
+			if err != nil {
+				return nil, err
+			}
+			if curTot.EngagementSeconds > 0 || prevTot.EngagementSeconds > 0 {
+				var curAvg, prevAvg float64
+				if curTot.Sessions > 0 {
+					curAvg = curTot.EngagementSeconds / curTot.Sessions
+				}
+				if prevTot.Sessions > 0 {
+					prevAvg = prevTot.EngagementSeconds / prevTot.Sessions
+				}
+				engPts, err := o.Store.GADailyMetric(ctx, site.ID, "avgEngagementSeconds", w.From, w.To)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, Tile{
+					Source: "ga", Metric: "avgEngagementSeconds", Label: "停留时长",
+					From: w.From, To: w.To, Current: curAvg, Previous: prevAvg,
+					Daily: fillValues(from, to, engPts), Unit: "sec",
+				})
+			}
+		}
 	}
 	product, err := mxdpTiles(ctx, o.Store, site, days, ends["mxdp"])
 	if err != nil {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, errText } from "../api";
 import { SourceBinding } from "../components/SourceBinding";
 import { BindMXDP } from "../components/BindMXDP";
+import { BindCloudflare } from "../components/BindCloudflare";
 import { DevbridgePanel } from "../components/DevbridgePanel";
 import { OutreachSettings } from "../components/OutreachSettings";
 import { useSiteDeletion } from "../components/SiteDeletion";
@@ -48,6 +49,9 @@ export function SiteSettingsPage({
         ))}
         <div data-source="mxdp" tabIndex={-1}>
           <BindMXDP site={site} paused={paused} onChanged={onChanged} onError={setError} />
+        </div>
+        <div data-source="cf" tabIndex={-1}>
+          <BindCloudflare site={site} onChanged={onChanged} onError={setError} />
         </div>
       </section>
       <OutreachSettings site={site} />

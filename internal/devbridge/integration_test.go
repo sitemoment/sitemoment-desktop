@@ -101,7 +101,7 @@ func TestRealStdioProcess(t *testing.T) {
 	send(0, "notifications/initialized", map[string]any{})
 	send(2, "tools/list", map[string]any{})
 	listed := receive(2)
-	if len(listed["tools"].([]any)) != 8 {
+	if len(listed["tools"].([]any)) != 10 {
 		t.Fatal(listed)
 	}
 	send(3, "tools/call", map[string]any{"name": "sm_sites", "arguments": map[string]any{}})

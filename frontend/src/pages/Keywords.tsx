@@ -1,5 +1,6 @@
 import { useQueryState } from "../query-state";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { askAgent } from "../agent/ask";
 import { api, errText } from "../api";
 import { fmtCredits, fmtInt, kdClass, kindLabel, metricNote } from "../format";
 import type { Account, CloudQuote, FetchResult, Keyword, KeywordKind, KeywordList, Site } from "../types";
@@ -11,9 +12,13 @@ const FILTERS: { kind: "" | KeywordKind; label: string }[] = [
   { kind: "scene", label: "场景词" },
 ];
 const KINDS: KeywordKind[] = ["target", "found", "scene"];
+type KwSortKey = "keyword" | "position" | "impressions" | "volume" | "kd" | "cpc";
 
 export function KeywordsPage({ site, account, onCreditsUsed }: { site: Site; account: Account | null; onCreditsUsed: () => void }) {
   const [kind, setKind] = useQueryState<"" | KeywordKind>("kind", "");
+  const [quickFilter, setQuickFilter] = useQueryState<"all" | "striking" | "top10" | "missing_vol">("kw.quick", "all");
+  const [search, setSearch] = useQueryState("kw.q", "");
+  const [sort, setSort] = useQueryState<{ key: KwSortKey; desc: boolean }>("kw.sort", { key: "impressions", desc: true });
   const [list, setList] = useState<KeywordList | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [text, setText] = useState("");
@@ -22,19 +27,10 @@ export function KeywordsPage({ site, account, onCreditsUsed }: { site: Site; acc
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
   const [deleting, setDeleting] = useState<Keyword | null>(null);
-  // The ids are captured together with the quote: the live selection can
-  // change (or be cleared) while the confirm dialog is open, but the fetch
-  // must charge for exactly the keywords that were quoted.
   const [quote, setQuote] = useState<{ quote: CloudQuote; ids: number[] } | null>(null);
-  // run() can be called twice from two synchronous click events (e.g. a fast
-  // double-click) before the `busy` state update has re-rendered the button
-  // as disabled; a ref is checked and set synchronously so the second call
-  // bails out immediately instead of starting a second paid fetch.
   const busyRef = useRef(false);
-  // Guards a reload() whose site/kind changed (or whose component unmounted)
-  // before the request came back, so a stale response can't clobber newer
-  // state (e.g. rapidly switching the kind filter).
   const reloadEpoch = useRef(0);
+
 
   const reload = useCallback(async () => {
     const epoch = ++reloadEpoch.current;
@@ -50,7 +46,42 @@ export function KeywordsPage({ site, account, onCreditsUsed }: { site: Site; acc
     reload();
   }, [reload]);
 
-  const rows = list?.keywords ?? [];
+  const rawRows = list?.keywords ?? [];
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rawRows.filter((k) => {
+      if (q && !k.keyword.toLowerCase().includes(q) && !k.notes.toLowerCase().includes(q)) return false;
+      if (quickFilter === "striking") return k.position != null && k.position >= 7.8 && k.position <= 20.5;
+      if (quickFilter === "top10") return k.position != null && k.position > 0 && k.position <= 10;
+      if (quickFilter === "missing_vol") return k.volume.value == null;
+      return true;
+    }).sort((a, b) => {
+      if (sort.key === "keyword") {
+        const c = a.keyword.localeCompare(b.keyword);
+        return sort.desc ? -c : c;
+      }
+      const val = (k: Keyword): number | null => {
+        switch (sort.key) {
+          case "position": return k.position;
+          case "impressions": return k.impressions || null;
+          case "volume": return k.volume.value;
+          case "kd": return k.kd.value;
+          case "cpc": return k.cpc.value;
+          default: return null;
+        }
+      };
+      const va = val(a), vb = val(b);
+      if (va == null && vb == null) return a.keyword.localeCompare(b.keyword);
+      if (va == null) return 1;
+      if (vb == null) return -1;
+      if (va === vb) return a.keyword.localeCompare(b.keyword);
+      return sort.desc ? vb - va : va - vb;
+    });
+  }, [rawRows, search, quickFilter, sort]);
+
+  const flip = (key: KwSortKey) => setSort((s) => s.key === key ? { key, desc: !s.desc } : { key, desc: key !== "position" && key !== "keyword" });
+  const mark = (key: KwSortKey) => sort.key === key ? <span className="sort-mark">{sort.desc ? "↓" : "↑"}</span> : null;
+
   const allOn = rows.length > 0 && rows.every((r) => selected.has(r.id));
   const toggle = (id: number) => setSelected((s) => {
     const n = new Set(s);
@@ -84,7 +115,8 @@ export function KeywordsPage({ site, account, onCreditsUsed }: { site: Site; acc
   const showResult = (r: FetchResult) => {
     const failed = r.failed ?? [];
     setSelected(new Set(failed.map((f) => f.id)));
-    setNote(`${r.source === "bing" ? "Bing" : "SiteMoment"}：已完成 ${r.updated + r.skipped} 个（更新 ${r.updated} 个，无新数据 ${r.skipped} 个），扣 ${fmtCredits(r.credits)} 积分${r.cached ? "（缓存命中）" : ""}${failed.length ? `；${failed.length} 个失败，已仅选中失败项，可重新取数` : ""}`);
+    const label = r.source === "bing" ? "Bing" : "SiteMoment";
+    setNote(`${label}：已完成 ${r.updated + r.skipped} 个（更新 ${r.updated} 个，无新数据 ${r.skipped} 个），扣 ${fmtCredits(r.credits)} 积分${r.cached ? "（缓存命中）" : ""}${failed.length ? `；${failed.length} 个失败，已仅选中失败项，可重新取数` : ""}`);
     setErr(failed.map((f) => `${f.keyword}：${errText(f.error)}`).join("；"));
   };
   const fetchBing = () => run("bing", async () => {
@@ -127,7 +159,7 @@ export function KeywordsPage({ site, account, onCreditsUsed }: { site: Site; acc
         <span className="grow" />
         <span className="mono">已选 {selected.size}</span>
         <button className="btn" disabled={!selected.size || !!busy} onClick={fetchBing}>{busy === "bing" ? "Bing 取数中…" : "取数 · Bing（免费）"}</button>
-        <button className="btn primary" disabled={!selected.size || !!busy} onClick={askCloud}>
+        <button className="btn primary" disabled={!selected.size || !!busy} onClick={askCloud} title={account?.signedIn ? "报价后确认取数；命中缓存免费" : "登录 SiteMoment 后可用"}>
           {busy === "quote" || busy === "cloud" ? "SiteMoment 取数中…" : "取数 · SiteMoment"}
         </button>
       </div>
@@ -146,50 +178,84 @@ export function KeywordsPage({ site, account, onCreditsUsed }: { site: Site; acc
         {note && <p className="src-note kw-msg">{note}</p>}
         {err && <p className="error kw-msg">{err}</p>}
         <section className="panel">
-          <h2>关键词 <span className="mono">{rows.length}</span></h2>
-          {rows.length === 0 ? (
+          <h2>关键词 <span className="mono">{rows.length} / {rawRows.length}</span></h2>
+          {rawRows.length > 0 && (
+            <div className="panel-bar">
+              <div className="seg" role="group" aria-label="机会筛选">
+                {([
+                  ["all", "全部"],
+                  ["striking", "冲首页 (8–20)"],
+                  ["top10", "首页前 10"],
+                  ["missing_vol", "待取搜索量"],
+                ] as const).map(([f, lbl]) => (
+                  <button key={f} className={quickFilter === f ? "on" : ""} onClick={() => setQuickFilter(f)}>{lbl}</button>
+                ))}
+              </div>
+              <input className="input search-in" placeholder="筛选关键词或备注…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            </div>
+          )}
+          {rawRows.length === 0 ? (
             <p className="src-note">
               {list?.to ? "还没有关键词。在上面添加目标词或场景词；Search Console 里展示量靠前的查询会自动列为「意外流量」。" : "绑定 Search Console 并同步后，展示量靠前的查询会自动出现在这里；也可以先手动添加目标词。"}
             </p>
           ) : (
-            <table className="qtable kwtable">
-              <thead>
-                <tr>
-                  <th><input type="checkbox" checked={allOn} onChange={toggleAll} disabled={!!busy} aria-label="全选" /></th>
-                  <th>关键词</th><th>类型</th>
-                  <th className="num">GSC 排名</th><th className="num">展示</th>
-                  <th className="num">搜索量</th><th className="num">KD</th><th className="num">CPC</th>
-                  <th>备注</th><th />
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((k) => (
-                  <tr key={k.id}>
-                    <td><input type="checkbox" checked={selected.has(k.id)} onChange={() => toggle(k.id)} disabled={!!busy} aria-label={`选择 ${k.keyword}`} /></td>
-                    <td>{k.keyword}</td>
-                    <td>
-                      <select className={`tag tag-${k.kind}`} value={k.kind} disabled={!!busy} onChange={(e) => setKindOf(k, e.target.value as KeywordKind)}>
-                        {KINDS.map((v) => <option key={v} value={v}>{kindLabel[v]}</option>)}
-                      </select>
-                    </td>
-                    <td className="num">{k.position != null ? k.position.toFixed(1) : "—"}</td>
-                    <td className="num">{k.impressions ? fmtInt(k.impressions) : "—"}</td>
-                    <td className="num" title={metricNote(k.volume)}>
-                      {k.volume.value != null ? fmtInt(k.volume.value) : "—"}
-                      {k.volume.source === "bing" && <span className="chg new">Bing</span>}
-                    </td>
-                    <td className={`num ${kdClass(k.kd.value)}`} title={metricNote(k.kd)}>{k.kd.value != null ? Math.round(k.kd.value) : "—"}</td>
-                    <td className="num" title={metricNote(k.cpc)}>{k.cpc.value != null ? `$${k.cpc.value.toFixed(2)}` : "—"}</td>
-                    <td><KeywordNotes keyword={k} /></td>
-                    <td>{deleting?.id === k.id ? <>
-                      <p className="src-note">永久删除「{k.keyword}」会移除备注和已购指标，需要重新取数。若仍在 GSC 热门查询中，可能再次被发现。</p>
-                      <button className="btn" disabled={!!busy} onClick={() => remove(k)}>永久删除</button>
-                      <button className="btn" onClick={() => setDeleting(null)}>取消</button>
-                    </> : <button className="btn" disabled={!!busy} onClick={() => k.kind === "found" ? remove(k) : setDeleting(k)}>{k.kind === "found" ? "隐藏" : "删除"}</button>}</td>
+            <div className="table-wrap">
+              <table className="qtable kwtable ptable">
+                <thead>
+                  <tr>
+                    <th><input type="checkbox" checked={allOn} onChange={toggleAll} disabled={!!busy} aria-label="全选" /></th>
+                    <th className={"sortable" + (sort.key === "keyword" ? " on" : "")} onClick={() => flip("keyword")}>关键词{mark("keyword")}</th>
+                    <th>类型</th>
+                    <th className={"num sortable" + (sort.key === "position" ? " on" : "")} onClick={() => flip("position")}>GSC 排名{mark("position")}</th>
+                    <th className={"num sortable" + (sort.key === "impressions" ? " on" : "")} onClick={() => flip("impressions")}>展示{mark("impressions")}</th>
+                    <th className={"num sortable" + (sort.key === "volume" ? " on" : "")} onClick={() => flip("volume")}>搜索量{mark("volume")}</th>
+                    <th className={"num sortable" + (sort.key === "kd" ? " on" : "")} onClick={() => flip("kd")}>KD{mark("kd")}</th>
+                    <th className={"num sortable" + (sort.key === "cpc" ? " on" : "")} onClick={() => flip("cpc")}>CPC{mark("cpc")}</th>
+                    <th>备注</th><th />
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {rows.map((k) => {
+                    const isStriking = k.position != null && k.position >= 7.8 && k.position <= 20.5 && k.impressions >= 15;
+                    return (
+                      <tr key={k.id}>
+                        <td><input type="checkbox" checked={selected.has(k.id)} onChange={() => toggle(k.id)} disabled={!!busy} aria-label={`选择 ${k.keyword}`} /></td>
+                        <td>
+                          <span className="query-text">{k.keyword}</span>
+                          {isStriking && <span className="badge badge-cyan">冲刺</span>}
+                        </td>
+                        <td>
+                          <select className={`tag tag-${k.kind}`} value={k.kind} disabled={!!busy} onChange={(e) => setKindOf(k, e.target.value as KeywordKind)}>
+                            {KINDS.map((v) => <option key={v} value={v}>{kindLabel[v]}</option>)}
+                          </select>
+                        </td>
+                        <td className="num">{k.position != null ? k.position.toFixed(1) : "—"}</td>
+                        <td className="num">{k.impressions ? fmtInt(k.impressions) : "—"}</td>
+                        <td className="num" title={metricNote(k.volume)}>
+                          {k.volume.value != null ? fmtInt(k.volume.value) : "—"}
+                          {k.volume.source === "bing" && <span className="chg new">Bing</span>}
+                        </td>
+                        <td className={`num ${kdClass(k.kd.value)}`} title={metricNote(k.kd)}>{k.kd.value != null ? Math.round(k.kd.value) : "—"}</td>
+                        <td className="num" title={metricNote(k.cpc)}>{k.cpc.value != null ? `$${k.cpc.value.toFixed(2)}` : "—"}</td>
+                        <td><KeywordNotes keyword={k} /></td>
+                        <td className="row-ops">{deleting?.id === k.id ? <>
+                          <p className="src-note">永久删除「{k.keyword}」会移除备注和已购指标，需要重新取数。若仍在 GSC 热门查询中，可能再次被发现。</p>
+                          <button className="btn" disabled={!!busy} onClick={() => remove(k)}>永久删除</button>
+                          <button className="btn" onClick={() => setDeleting(null)}>取消</button>
+                        </> : <>
+                          <button className="btn btn-xs" onClick={() => askAgent({
+                            siteId: site.id,
+                            prompt: `关键词「${k.keyword}」在 ${site.host} 当前排名 ${k.position != null ? k.position.toFixed(1) : "未进榜"}（展示 ${fmtInt(k.impressions)}，搜索量 ${k.volume.value != null ? fmtInt(k.volume.value) : "未取数"}，KD ${k.kd.value != null ? Math.round(k.kd.value) : "未知"}）。请结合 SERP 竞争对手与本站已有页面，判断该新建专题页还是加强现有页，并给出具体落地大纲与跟踪任务。`,
+                          })}>规划</button>
+                          <button className="btn btn-xs" disabled={!!busy} onClick={() => k.kind === "found" ? remove(k) : setDeleting(k)}>{k.kind === "found" ? "隐藏" : "删除"}</button>
+                        </>}</td>
+                      </tr>
+                    );
+                  })}
+                  {rows.length === 0 && <tr><td colSpan={10} className="src-note">当前筛选条件下没有匹配的关键词。</td></tr>}
+                </tbody>
+              </table>
+            </div>
           )}
           <p className="src-note">
             「隐藏」会保留备注和已购指标，并阻止自动发现；重新手动添加同一个词可恢复。排名和展示来自 Search Console（最近 28 天，平均排名按展示加权），保存在本机。搜索量标「Bing」的是 Bing 近 4 周的精确匹配搜索次数（免费）；

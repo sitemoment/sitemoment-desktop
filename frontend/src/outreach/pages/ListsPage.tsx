@@ -1,7 +1,17 @@
 import { confirm } from "../app/native";
 import { useEffect, useMemo, useState } from "react";
 import { Avatar, Empty, Icon, Modal, Tag, channelNames, messageChannels, statuses, statusTone } from "../components/ui";
-import { NO_PROJECT, contexts, purposes, stageList, type Row, type V, type Work } from "../app/domain";
+import { NO_PROJECT, contexts, purposes, relative, stageList, type Row, type V, type Work } from "../app/domain";
+
+function fmtMemberSignup(raw: unknown): string {
+  if (!raw) return "";
+  const s = String(raw);
+  const ts = Date.parse(s);
+  if (!ts) return s.slice(0, 10);
+  const d = new Date(ts);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 import { Remember } from "../components/Remember";
 import { DraftHints } from "../components/DraftHints";
 import { RecipientCheck } from "../components/RecipientCheck";
@@ -94,7 +104,19 @@ export function ListsPage({
       alive = false;
     };
   }, [current?.id, version, call]);
-  const members: V[] = detail?.members || [];
+  const [sortSignup, setSortSignup] = useState<"desc" | "asc" | "default">("desc");
+  const members: V[] = useMemo(() => {
+    const raw: V[] = detail?.members || [];
+    if (sortSignup === "default") return raw;
+    return [...raw].sort((a, b) => {
+      const ta = Date.parse(String(a.signed_up_at || a.attributes?.signed_up_at || "")) || 0;
+      const tb = Date.parse(String(b.signed_up_at || b.attributes?.signed_up_at || "")) || 0;
+      if (ta === tb) return 0;
+      if (ta === 0) return 1;
+      if (tb === 0) return -1;
+      return sortSignup === "desc" ? tb - ta : ta - tb;
+    });
+  }, [detail?.members, sortSignup]);
   const queued = members.filter((m) => m.status === "queued" || m.status === "preparing").length;
   useEffect(() => {
     if (!queued || !current) return;
@@ -241,6 +263,13 @@ export function ListsPage({
                         />
                       </th>
                       <th className="person-col">{t("People")}</th>
+                      <th
+                        style={{ cursor: "pointer", whiteSpace: "nowrap" }}
+                        onClick={() => setSortSignup((s) => (s === "desc" ? "asc" : "desc"))}
+                        title="点击切换按注册时间排序"
+                      >
+                        注册时间 {sortSignup === "desc" ? "↓" : sortSignup === "asc" ? "↑" : ""}
+                      </th>
                       <th>{t("Why selected")}</th>
                       <th className="status-col">{t("Status")}</th>
                       <th />
@@ -285,6 +314,10 @@ export function ListsPage({
                                 {m.email && <small className="faint">{m.email}</small>}
                               </span>
                             </div>
+                          </td>
+                          <td className="muted" style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }} title={m.signed_up_at ? `${fmtMemberSignup(m.signed_up_at)}（${relative(m.signed_up_at)}）` : undefined}>
+                            {m.signed_up_at ? fmtMemberSignup(m.signed_up_at) : <span className="faint">—</span>}
+                            {m.plan && <span style={{ marginLeft: 6 }}><Tag tone="blue">{String(m.plan)}</Tag></span>}
                           </td>
                           <td className="reasons" title={reasons.join(t("; "))}>
                             {m.left ? (

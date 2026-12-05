@@ -3,6 +3,22 @@ import { Avatar, Empty, Icon, ProjectTag, Tag } from "../components/ui";
 import { NO_PROJECT, awaitsReply, inScope, lastTouch, peopleInView, relative, stages, stageTone, type PeopleView, type ProjectScope, type Row } from "../app/domain";
 import { lang, t } from "../app/i18n";
 
+function signedUpTs(r: Row): number {
+  const raw = r.values._signedUpAt || r.values["Signed up"] || r.values["Created at"] || "";
+  if (!raw) return 0;
+  return Date.parse(String(raw)) || 0;
+}
+
+function fmtSignedUp(raw: unknown): string {
+  if (!raw) return "";
+  const s = String(raw);
+  const ts = Date.parse(s);
+  if (!ts) return s.slice(0, 10);
+  const d = new Date(ts);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export const PeoplePage = memo(function PeoplePage({
   rows,
   view,
@@ -57,9 +73,29 @@ export const PeoplePage = memo(function PeoplePage({
 }) {
   // Typing stays responsive on a long list: the table follows the search a moment later.
   const search = useDeferredValue(query);
-  const visible = useMemo(() => peopleInView(rows, { query: search, stage, view, stale, project }), [rows, search, stage, view, stale, project]);
+  const [recentOnly, setRecentOnly] = useState(false);
+  const [sortBy, setSortBy] = useState<"default" | "signup_desc" | "signup_asc" | "touch_desc">("signup_desc");
+  const visible = useMemo(() => {
+    const base = peopleInView(rows, { query: search, stage, view, stale, project });
+    const cutoff = Date.now() - 7 * 86400000;
+    const list = recentOnly ? base.filter((r) => signedUpTs(r) >= cutoff) : base;
+    if (sortBy === "default") return list;
+    return [...list].sort((a, b) => {
+      if (sortBy === "touch_desc") return lastTouch(b) - lastTouch(a);
+      const ta = signedUpTs(a);
+      const tb = signedUpTs(b);
+      if (ta === tb) return lastTouch(b) - lastTouch(a);
+      if (ta === 0) return 1;
+      if (tb === 0) return -1;
+      return sortBy === "signup_desc" ? tb - ta : ta - tb;
+    });
+  }, [rows, search, stage, view, stale, project, recentOnly, sortBy]);
   // The people of the project in scope; views count only them.
   const scoped = useMemo(() => rows.filter((r) => inScope(r, project)), [rows, project]);
+  const recentCount = useMemo(() => {
+    const cutoff = Date.now() - 7 * 86400000;
+    return scoped.filter((r) => signedUpTs(r) >= cutoff).length;
+  }, [scoped]);
   // Each person's follow-up state, worked out once per load.
   const due = useMemo(() => new Set(scoped.filter(stale).map((r) => r.values.Slug)), [scoped, stale]);
   const counts = useMemo(() => ({ all: scoped.length, reply: scoped.filter(awaitsReply).length, followup: due.size }), [scoped, due]);
@@ -183,6 +219,26 @@ export const PeoplePage = memo(function PeoplePage({
             </option>
           ))}
         </select>
+        <button
+          className={`view ${recentOnly ? "on" : ""}`}
+          aria-pressed={recentOnly}
+          onClick={() => setRecentOnly((v) => !v)}
+          title="仅显示最近 7 天内注册的产品用户"
+        >
+          近 7 天新注册
+          <span className="count">{recentCount}</span>
+        </button>
+        <select
+          className={`chip ${sortBy !== "default" ? "set" : ""}`}
+          aria-label="排序方式"
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+        >
+          <option value="signup_desc">排序：注册时间（最新）</option>
+          <option value="signup_asc">排序：注册时间（最早）</option>
+          <option value="touch_desc">排序：最近联系</option>
+          <option value="default">排序：默认</option>
+        </select>
         <span className="sp" />
         <button className="btn ghost" disabled={busy} onClick={importFile} title={t("Import contacts from CSV / TSV")} aria-label={t("Import")}>
           <Icon name="inbox" />
@@ -239,6 +295,13 @@ export const PeoplePage = memo(function PeoplePage({
                 <th>{t("Stage")}</th>
                 <th>{t("Affiliation")}</th>
                 <th>{t("Email")}</th>
+                <th
+                  style={{ cursor: "pointer", whiteSpace: "nowrap" }}
+                  onClick={() => setSortBy((s) => (s === "signup_desc" ? "signup_asc" : "signup_desc"))}
+                  title="点击切换注册时间排序"
+                >
+                  注册时间 {sortBy === "signup_desc" ? "↓" : sortBy === "signup_asc" ? "↑" : ""}
+                </th>
                 <th>{t("Last activity")}</th>
                 <th>{t("Next step")}</th>
               </tr>
@@ -302,8 +365,14 @@ export const PeoplePage = memo(function PeoplePage({
                         </Tag>
                       )}
                     </td>
-                    <td className="muted clip">{v.Affiliation}</td>
+                    <td className="muted clip">
+                      {v.Affiliation}
+                      {v._plan && <span style={{ marginLeft: v.Affiliation ? 6 : 0 }}><Tag tone="blue">{String(v._plan)}</Tag></span>}
+                    </td>
                     <td className="muted clip">{v.Email}</td>
+                    <td className="muted" style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }} title={v._signedUpAt ? `${fmtSignedUp(v._signedUpAt)}（${relative(v._signedUpAt)}）` : undefined}>
+                      {v._signedUpAt ? fmtSignedUp(v._signedUpAt) : <span className="faint">—</span>}
+                    </td>
                     <td className="muted">{relative(lastTouch(r)) || <span className="faint">{t("Never")}</span>}</td>
                     <td className="clip">{v["Next action"] || <span className="faint">—</span>}</td>
                   </tr>

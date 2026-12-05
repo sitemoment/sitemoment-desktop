@@ -22,6 +22,7 @@ var Playbooks = map[string]string{
 	"indexing":        "收录：sitemap、noindex、分批推送",
 	"backlinks":       "外链：判断与渠道",
 	"product":         "产品数据怎么看：版本错误、接口、AI 调用，再和流量连起来看转化",
+	"retention":       "停留时长与留存：首屏承接、消灭文字墙、降低跳出率、提升人均浏览页数",
 }
 
 func playbookIndex() string {
@@ -191,7 +192,7 @@ func allSitesText(sites []siteContext, portfolio bool) string {
 	} else {
 		sb.WriteString("- ")
 	}
-	sb.WriteString("再给本机数据工具（「GSC 数据」「GA4 数据」「Bing 数据」「关键词」「体检报告」「站点页面」「任务列表」「创建任务」等）带上参数 site（上面的域名）深入单个站点；不带 site 时它们没有站点可查。" +
+	sb.WriteString("再给本机数据工具（「全链路站点快照」「增长机会诊断」「GSC 数据」「GA4 数据」「PageSpeed / CrUX 性能」「Cloudflare 边缘流量」「Bing 数据」「关键词」「体检报告」「站点页面」「任务列表」「创建任务」等）带上参数 site（上面的域名）深入单个站点；不带 site 时它们没有站点可查。做全站诊断或增长分析时，优先第一个调用 `site_full_brief` 拉齐边缘→性能→搜索→留存→体检全链路上下文，再下钻具体短板。" +
 		"比较站点时写明每个数字是哪个站点、哪个来源、到哪天。\n")
 	if mxdp {
 		sb.WriteString("- 产品数据（MXDP）：绑定了产品数据的站点用「产品概览」「产品事件」「产品错误」「产品接口」「产品 AI 调用」查（带 site；免费，除了实时读取错误样本都是本机数据），怎么看见手册 product。" +

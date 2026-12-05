@@ -177,8 +177,10 @@ func TestKeywordCloudBatchesAndErrors(t *testing.T) {
 	if _, err := k.FetchBing(ctx, site.ID, nil); err == nil {
 		t.Fatal("empty selection accepted")
 	}
+	// Expire the local cache before checking relay errors.
+	k.Now = func() time.Time { return time.Now().AddDate(1, 0, 0) }
 	fc.err = &cloud.CreditsError{Need: 1.5, Used: 199, Limit: 200, Month: "2026-11"}
-	if _, err := k.FetchCloud(ctx, site.ID, ids(l.Keywords)[:1]); err == nil || !strings.Contains(err.Error(), "额度不够") || !strings.Contains(err.Error(), "199 / 200") {
+	if _, err := k.FetchCloud(ctx, site.ID, ids(l.Keywords)[:1]); err == nil || !strings.Contains(err.Error(), "积分不足") || !strings.Contains(err.Error(), "199 / 200") {
 		t.Fatalf("credits error = %v", err)
 	}
 	fc.err = cloud.ErrSignedOut

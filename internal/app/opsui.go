@@ -96,6 +96,17 @@ func (s *TaskService) List(ctx context.Context, siteID int64) ([]tasks.View, err
 	return s.Ops.List(ctx, siteID)
 }
 
+// Create adds and immediately opens a user-created task on siteID.
+func (s *TaskService) Create(ctx context.Context, siteID int64, title, detail string, days int, conds []tasks.Condition) (tasks.View, error) {
+	v, err := s.Ops.Tasks.Propose(ctx, tasks.Proposal{
+		SiteID: siteID, Title: title, Detail: detail, Days: days, Conditions: conds, Open: true,
+	})
+	if err == nil {
+		s.Ops.taskNotice(ctx, v)
+	}
+	return v, taskError(err)
+}
+
 // Confirm opens a task the agent proposed.
 func (s *TaskService) Confirm(ctx context.Context, id int64) (tasks.View, error) {
 	v, err := s.Ops.Tasks.Confirm(ctx, id)

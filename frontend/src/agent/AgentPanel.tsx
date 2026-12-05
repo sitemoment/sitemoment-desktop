@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { askAgentEvent, type AskAgentDetail } from "./ask";
 import { api, errText, onEvent } from "../api";
 import { fmtCredits } from "../format";
 import type { Account, AgentEvent, Item, SessionView, Site, SpendMode } from "../types";
@@ -7,6 +8,7 @@ import { MarkdownView } from "./markdown";
 import { agentReducer, emptyAgent } from "./reducer";
 import { scopeSiteId, type AgentScope } from "./scope";
 import { ToolCard } from "./ToolCard";
+import { CliAgentPanel } from "./CliAgentPanel";
 
 const modeLabel: Record<SpendMode, string> = { free_only: "只用免费数据", confirm: "付费数据：先确认", auto: "付费数据：自动" };
 
@@ -43,11 +45,47 @@ function ItemView({ item, onRetry, onOpenSettings }: { item: Item; onRetry?: () 
   }
 }
 
-/** The right-hand SEO Agent panel: sessions of the selected site, or (全部站点) sessions without a site that analyse every site. */
-export function AgentPanel({ site, account, modelRev, onOpenSettings, tabScope, initialSessionId, onSessionChange }: {
+/** The right-hand Agent panel: supports Orca-style local CLI Agents (Claude/Agy/Codex/Gemini/Grok/Cursor) and built-in API SEO Agent. */
+export function AgentPanel({ site, account, modelRev, onOpenSettings, onOpenCliSettings, onSiteChanged, cwdOverride, tabScope, initialSessionId, onSessionChange, active = true }: {
   site: Site | null; account: Account | null; modelRev: number; onOpenSettings: () => void;
-  tabScope?: AgentScope; initialSessionId?: number | null; onSessionChange?: (id: number | null) => void;
+  onOpenCliSettings?: () => void; onSiteChanged?: () => void; cwdOverride?: string;
+  tabScope?: AgentScope; initialSessionId?: number | null; onSessionChange?: (id: number | null) => void; active?: boolean;
 }) {
+  const cliSupported = typeof api.cliAgentState === "function";
+  const [agentMode, setAgentMode] = useState<"cli" | "api">(() => {
+    if (!cliSupported) return "api";
+    return localStorage.getItem("agentMode") === "api" ? "api" : "cli";
+  });
+  const switchMode = (next: "cli" | "api") => {
+    setAgentMode(next);
+    try { localStorage.setItem("agentMode", next); } catch { /* ignore */ }
+  };
+  const [panelWidth, setPanelWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem("agentPanelWidth"));
+    if (Number.isFinite(saved) && saved >= 340 && saved <= 960) return saved;
+    return cliSupported ? 480 : 380;
+  });
+  const startResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = panelWidth;
+    const onMove = (ev: MouseEvent) => {
+      const next = Math.min(960, Math.max(340, startW + (startX - ev.clientX)));
+      setPanelWidth(next);
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      setPanelWidth((w) => {
+        try { localStorage.setItem("agentPanelWidth", String(w)); } catch { /* ignore */ }
+        return w;
+      });
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+  const agentModeRef = useRef(agentMode);
+  agentModeRef.current = agentMode;
   const selectedCallback = useRef(onSessionChange); selectedCallback.current = onSessionChange;
   const [sessions, setSessions] = useState<SessionView[]>([]);
   const [sessionId, setSessionId] = useState<number | null>(null);
@@ -203,6 +241,30 @@ export function AgentPanel({ site, account, modelRev, onOpenSettings, tabScope, 
     } finally { busyRef.current = false; setBusy(false); }
   };
   const stop = () => { if (sessionId !== null) api.stop(sessionId).catch((e) => setErr(errText(e))); };
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      const detail = (e as CustomEvent<AskAgentDetail>).detail;
+      if (!detail?.prompt) return;
+      const matchesTarget = detail.siteId ? site?.id === detail.siteId && !all : active;
+      if (!matchesTarget) return;
+      if (cliSupported && (detail.preferCli || agentModeRef.current === "cli")) {
+        if (agentModeRef.current !== "cli") {
+          switchMode("cli");
+          // Re-dispatch once CliAgentPanel has mounted so it receives the prompt cleanly.
+          setTimeout(() => window.dispatchEvent(new CustomEvent<AskAgentDetail>(askAgentEvent, { detail })), 40);
+        }
+        return;
+      }
+      setText(detail.prompt);
+      if (detail.autoSend) {
+        setTimeout(() => { void sendRef.current(detail.prompt); }, 30);
+      }
+    };
+    window.addEventListener(askAgentEvent, onAsk);
+    return () => window.removeEventListener(askAgentEvent, onAsk);
+  }, [site?.id, all, active, cliSupported]);
   const answer = async (approve: boolean) => {
     if (sessionId === null || busyRef.current) return;
     busyRef.current = true;
@@ -243,13 +305,52 @@ export function AgentPanel({ site, account, modelRev, onOpenSettings, tabScope, 
   };
 
   return (
-    <aside className="agent">
+    <aside className="agent" style={cliSupported ? { width: panelWidth } : undefined}>
+      {cliSupported && <div className="agent-resizer-bar" onMouseDown={startResize} title="拖拽调整右侧 Agent 宽度" />}
       <div className="agent-head">
-        <b>SEO Agent</b>
-        <button className="model" title={modelErr || "更换模型：设置 → AI 模型"} onClick={onOpenSettings}>
-          {model || <span className="st-warn">未配置模型</span>}
-        </button>
+        <b>{agentMode === "cli" ? "CLI Agent" : "SEO Agent"}</b>
+        {cliSupported && (
+          <div className="seg-group agent-mode-switch" role="group" aria-label="Agent 运行模式">
+            <button
+              className={"seg-btn" + (agentMode === "cli" ? " on" : "")}
+              aria-pressed={agentMode === "cli"}
+              onClick={() => switchMode("cli")}
+              title="直接运行本机 Claude / Antigravity / Codex / Gemini 终端"
+            >
+              本地 CLI
+            </button>
+            <button
+              className={"seg-btn" + (agentMode === "api" ? " on" : "")}
+              aria-pressed={agentMode === "api"}
+              onClick={() => switchMode("api")}
+              title="使用内置 API 对话模式"
+            >
+              API
+            </button>
+          </div>
+        )}
+        {agentMode === "api" ? (
+          <button className="model" title={modelErr || "更换模型：设置 → AI 模型"} onClick={onOpenSettings}>
+            {model || <span className="st-warn">未配置模型</span>}
+          </button>
+        ) : (
+          <button className="model" title="配置默认 CLI Agent、Yolo/Manual 权限与命令覆盖" onClick={onOpenCliSettings ?? onOpenSettings}>
+            ⚙ Agent 设置
+          </button>
+        )}
       </div>
+      {agentMode === "cli" && cliSupported ? (
+        <CliAgentPanel
+          settingsRev={modelRev}
+          cwdOverride={cwdOverride}
+          site={site}
+          all={all}
+          active={active}
+          onOpenCliSettings={onOpenCliSettings ?? onOpenSettings}
+          onSiteChanged={onSiteChanged}
+        />
+      ) : (
+      <>
       {siteId !== null && (
         <div className="agent-sessions">
           <select aria-label="会话" value={sessionId ?? ""} disabled={busy} onChange={(e) => selectSession(e.target.value ? Number(e.target.value) : null)}>
@@ -270,9 +371,38 @@ export function AgentPanel({ site, account, modelRev, onOpenSettings, tabScope, 
       <div className="agent-log" ref={logRef}>
         {siteId === null && <p className="agent-empty">先在左侧选择或添加一个站点。</p>}
         {siteId !== null && state.items.length === 0 && !state.streaming && (all ? (
-          <p className="agent-empty">跨站点问 Agent，比如「这个月哪个站点掉得最厉害？」。它会先看全部站点并排的数字，再深入单个站点的 GSC / GA4 / Bing 和产品数据，给出结论、依据、建议和验收。</p>
+          <div>
+            <p className="agent-empty">跨站点问 Agent，它会先看全部站点并排的搜索、停留时长和产品数据，再深入单个站点给出结论、依据、建议和验收。</p>
+            <div className="agent-starters">
+              {([
+                ["跨站增长优先级盘点", "对比全部站点最近 28 天的 GSC 点击变化、GA4 停留时长/互动率、产品转化与体检状态，按预期增长收益排出本周最值得投入的 5 件事。"],
+                ["排查流量下滑站点", "检查全部站点最近 28 天哪些站点的谷歌点击或停留时长出现明显下滑，深入查出掉得最多的页面与查询词并给出止血方案。"],
+                ["挖掘跨站低垂果实", "找出各站点里排名 8–20 名高展示冲刺词和高曝光低 CTR 页面，汇总最容易快速拿增量的前 5 个机会。"],
+              ] as const).map(([title, prompt]) => (
+                <button key={title} className="starter-btn" disabled={busy || running} onClick={() => send(prompt)}>
+                  <b>✦ {title}</b>
+                  <small>{prompt}</small>
+                </button>
+              ))}
+            </div>
+          </div>
         ) : (
-          <p className="agent-empty">问 Agent 关于 {site?.host} 的问题，比如「这个词卡在第二页，下一步怎么做？」。它会先查本机的 GSC / GA4 / Bing 数据和 Google 搜索结果，再给出结论、依据、建议和验收。</p>
+          <div>
+            <p className="agent-empty">问 Agent 关于 {site?.host} 的问题，或点下面的增长剧本一键诊断：</p>
+            <div className="agent-starters">
+              {([
+                ["全链路 AI 深度诊断", `先调用 site_full_brief（28 天）和 growth_opportunities，把 ${site?.host} 的 Cloudflare 边缘缓存/4xx、PageSpeed 移动端速度、GSC 搜索获客、GA4 停留时长与产品体检串联分析，排出本周 ROI 最高的 3 项优化动作并创建跟踪任务。`],
+                ["冲刺 8–20 名机会词上首页", `找出 ${site?.host} 排名在 8–20 名且展示量最高的查询词，定位对应页面并抓取内容，给出段落扩充、标题微调和站内内链方案。`],
+                ["提升停留时长与降低跳出率", `查阅 retention 手册并结合 GA4 着陆页、PageSpeed 测速与 Cloudflare 缓存数据，找出 ${site?.host} 会话高但停留时长短或跳出率高的页面，给出改造清单。`],
+                ["改写高曝光低 CTR 标题", `找出 ${site?.host} 排名前 10 但 CTR 明显偏低的页面与查询词，抓取现有 title / description，给出 3 组高点击率改写方案。`],
+              ] as const).map(([title, prompt]) => (
+                <button key={title} className="starter-btn" disabled={busy || running} onClick={() => send(prompt)}>
+                  <b>✦ {title}</b>
+                  <small>{prompt}</small>
+                </button>
+              ))}
+            </div>
+          </div>
         ))}
         {groups(state.items).map((g, i) => Array.isArray(g) ? (
           <div className="tools" key={i}>{g.map((it) => <ToolCard key={it.tool!.callId + it.turn} tool={it.tool!} />)}</div>
@@ -313,6 +443,8 @@ export function AgentPanel({ site, account, modelRev, onOpenSettings, tabScope, 
         </div>
         {(session?.spendMode ?? draftMode) === "auto" && <p className="src-note">付费数据每轮最多 {fmtCredits(20)} 积分；托管模型另按 token 扣费。</p>}
       </div>
+      </>
+      )}
     </aside>
   );
 }

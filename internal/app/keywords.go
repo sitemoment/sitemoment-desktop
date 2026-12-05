@@ -3,6 +3,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -44,6 +45,7 @@ type BingKeywordStats interface {
 type KeywordService struct {
 	Store    *store.Store
 	Cloud    CloudData
+	SEO      *SEOAPIService
 	Bing     BingKeywordStats
 	BingKeys interface {
 		BingKey(account string) (string, error)
@@ -309,17 +311,13 @@ func cloudParams(batch []store.Keyword) map[string]any {
 func fmtCredits(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 
 // cloudMessage turns cloud errors into what the keywords page shows.
-func cloudMessage(err error) error {
-	var ce *cloud.CreditsError
-	switch {
-	case errors.As(err, &ce):
-		return fmt.Errorf("本月 SiteMoment 额度不够：这次最多要 %s 积分，已用 %s / %s", fmtCredits(ce.Need), fmtCredits(ce.Used), fmtCredits(ce.Limit))
-	case errors.Is(err, cloud.ErrSignedOut):
-		return errors.New("请先登录 SiteMoment（左下角）")
-	case errors.Is(err, cloud.ErrDataUnavailable):
-		return errors.New("SiteMoment 数据暂时不可用，请稍后再试")
+func cloudMessage(err error) error { return formatSEOErr(err) }
+
+func (k *KeywordService) seo() *SEOAPIService {
+	if k.SEO != nil {
+		return k.SEO
 	}
-	return err
+	return &SEOAPIService{Store: k.Store, Cloud: k.Cloud, Now: k.Now}
 }
 
 // QuoteCloud prices a SiteMoment fetch of volume, KD and CPC for the chosen
@@ -330,7 +328,18 @@ func (k *KeywordService) QuoteCloud(ctx context.Context, siteID int64, ids []int
 		return CloudQuote{}, err
 	}
 	out := CloudQuote{Tool: cloudKeywordTool, Keywords: len(kws), Cached: true}
-	for _, b := range cloudBatches(kws) {
+	var misses []store.Keyword
+	for _, kw := range kws {
+		raw, _, hit, err := k.Store.WebCache(ctx, kwCacheKey(keywordCountry, kw.Keyword), k.now().Unix())
+		var metric cachedKWMetric
+		if err != nil || !hit || json.Unmarshal([]byte(raw), &metric) != nil {
+			misses = append(misses, kw)
+		}
+	}
+	if k.Cloud == nil && len(misses) > 0 {
+		return CloudQuote{}, ErrSEOLogin
+	}
+	for _, b := range cloudBatches(misses) {
 		q, err := k.Cloud.Quote(ctx, cloudKeywordTool, cloudParams(b))
 		if err != nil {
 			return CloudQuote{}, cloudMessage(err)
@@ -358,17 +367,23 @@ func (k *KeywordService) FetchCloud(ctx context.Context, siteID int64, ids []int
 		return res, err
 	}
 	for batchIndex, b := range cloudBatches(kws) {
-		r, err := k.Cloud.Data(ctx, cloudKeywordTool, cloudParams(b))
+		words := make([]string, len(b))
+		for i, kw := range b {
+			words[i] = kw.Keyword
+		}
+		r, err := k.seo().LookupKeywords(ctx, words, keywordCountry, 0, false)
 		if err != nil {
-			return res.fail(kws[batchIndex*cloudBatchSize:], cloudMessage(err))
+			return res.fail(kws[batchIndex*cloudBatchSize:], err)
 		}
 		res.Credits += r.Credits
 		res.Cached = res.Cached && r.Cached
-		at := r.FetchedAt
-		if at == 0 {
-			at = k.now().Unix()
+		at := k.now().Unix()
+		metrics := map[string]KeywordLookupItem{}
+		for _, item := range r.Items {
+			if item.Found {
+				metrics[item.Keyword] = item
+			}
 		}
-		metrics := cloud.ParseKeywordMetrics(r.Data)
 		for wordIndex, kw := range b {
 			m, ok := metrics[kw.Keyword]
 			if !ok {
@@ -382,7 +397,11 @@ func (k *KeywordService) FetchCloud(ctx context.Context, siteID int64, ids []int
 				if f.v == nil {
 					continue
 				}
-				if _, err := k.Store.SetKeywordMetric(ctx, kw.ID, f.name, *f.v, "sitemoment", at); err != nil {
+				metricAt := m.FetchedAt
+				if metricAt == 0 {
+					metricAt = at
+				}
+				if _, err := k.Store.SetKeywordMetric(ctx, kw.ID, f.name, *f.v, "sitemoment", metricAt); err != nil {
 					return res.fail(kws[batchIndex*cloudBatchSize+wordIndex:], err)
 				}
 			}

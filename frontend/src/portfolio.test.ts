@@ -24,6 +24,13 @@ describe("portfolio sorting", () => {
     expect(hosts(sortRows(rows, { key: "rate5xx", desc: true }))).toEqual(["zulu.com", "example.com", "alpha.com", "bravo.com"]);
     expect(hosts(sortRows(rows, { key: "bingClicks", desc: false }))).toEqual(["bravo.com", "alpha.com", "example.com", "zulu.com"]);
   });
+  it("sorts GA4 dwell time and engagement rate while keeping missing values last", () => {
+    const d1 = row("one.com", { avgEngagementSeconds: 18, engagementRate: 0.35 });
+    const d2 = row("two.com", { avgEngagementSeconds: 95, engagementRate: 0.72 });
+    const d3 = row("three.com", {});
+    expect(hosts(sortRows([d1, d3, d2], { key: "avgEngagementSeconds", desc: true }))).toEqual(["two.com", "one.com", "three.com"]);
+    expect(hosts(sortRows([d1, d3, d2], { key: "engagementRate", desc: false }))).toEqual(["one.com", "two.com", "three.com"]);
+  });
   it("breaks ties by host", () => {
     expect(hosts(sortRows(rows, { key: "health", desc: true }))).toEqual(["alpha.com", "zulu.com", "example.com", "bravo.com"]);
     expect(hosts(sortRows(rows, { key: "health", desc: false }))).toEqual(["example.com", "alpha.com", "zulu.com", "bravo.com"]);

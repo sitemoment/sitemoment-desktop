@@ -52,6 +52,15 @@ type MailState struct {
 // userID scopes the app database's mail rows to the workspace.
 func (s *Service) userID() int64 { return store.WorkspaceUserID(s.Workspace.Root) }
 
+// smtpUserID scopes SMTP accounts to the shared global mail root when configured, so every
+// per-domain outreach workspace can send through the mailboxes configured in global Settings → 邮箱.
+func (s *Service) smtpUserID() int64 {
+	if s.MailRoot != "" {
+		return store.WorkspaceUserID(s.MailRoot)
+	}
+	return s.userID()
+}
+
 func nowMillis() int64 { return time.Now().UnixMilli() }
 
 // MailboxSchedule is how often a mailbox syncs by itself.
@@ -319,9 +328,9 @@ func scanSMTP(row interface{ Scan(...any) error }) (SMTPAccount, error) {
 	return a, nil
 }
 
-// SMTPAccounts are the workspace's accounts to send through.
+// SMTPAccounts are the accounts to send through (shared globally across SiteMoment workspaces).
 func (s *Service) SMTPAccounts() ([]SMTPAccount, error) {
-	rows, err := s.DB.Query(`SELECT `+smtpColumns+` FROM outreach_connections WHERE user_id = ? AND channel = 'email_smtp' ORDER BY created_at`, s.userID())
+	rows, err := s.DB.Query(`SELECT `+smtpColumns+` FROM outreach_connections WHERE user_id = ? AND channel = 'email_smtp' ORDER BY created_at`, s.smtpUserID())
 	if err != nil {
 		return nil, err
 	}
@@ -338,7 +347,7 @@ func (s *Service) SMTPAccounts() ([]SMTPAccount, error) {
 }
 
 func (s *Service) smtpAccount(id string) (SMTPAccount, error) {
-	a, err := scanSMTP(s.DB.QueryRow(`SELECT `+smtpColumns+` FROM outreach_connections WHERE user_id = ? AND channel = 'email_smtp' AND id = ?`, s.userID(), id))
+	a, err := scanSMTP(s.DB.QueryRow(`SELECT `+smtpColumns+` FROM outreach_connections WHERE user_id = ? AND channel = 'email_smtp' AND id = ?`, s.smtpUserID(), id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, errors.New("Choose an SMTP account")
 	}
@@ -382,7 +391,7 @@ func (s *Service) SaveSMTPAccount(id string, input map[string]any) (SMTPAccount,
 	_, err := s.DB.Exec(`INSERT INTO outreach_connections(id, user_id, channel, name, settings_json, secret_json, status, created_at, updated_at)
 		VALUES(?, ?, 'email_smtp', ?, ?, '', ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET name = excluded.name, settings_json = excluded.settings_json, updated_at = excluded.updated_at`,
-		a.ID, s.userID(), a.Name, string(b), a.Status, a.CreatedAt, a.UpdatedAt)
+		a.ID, s.smtpUserID(), a.Name, string(b), a.Status, a.CreatedAt, a.UpdatedAt)
 	return a, err
 }
 
@@ -426,7 +435,7 @@ func (s *Service) DeleteSMTPAccount(id string) error {
 	if _, err := s.smtpAccount(id); err != nil {
 		return err
 	}
-	if _, err := s.DB.Exec(`DELETE FROM outreach_connections WHERE user_id = ? AND id = ?`, s.userID(), id); err != nil {
+	if _, err := s.DB.Exec(`DELETE FROM outreach_connections WHERE user_id = ? AND id = ?`, s.smtpUserID(), id); err != nil {
 		return err
 	}
 	return s.Mail.Secrets.Delete("smtp/" + id)

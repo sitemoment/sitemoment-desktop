@@ -176,12 +176,16 @@ func (c *Client) Me(ctx context.Context) (Me, error) {
 // authed sends a request with the access token; on a 401 (revoked or
 // expired early) it drops the token, refreshes and tries once more.
 func (c *Client) authed(ctx context.Context, method, path string, body, out any) error {
+	return c.authedWithOptions(ctx, method, path, body, out, requestOptions{})
+}
+
+func (c *Client) authedWithOptions(ctx context.Context, method, path string, body, out any, opts requestOptions) error {
 	for attempt := 0; attempt < 2; attempt++ {
 		tok, err := c.AccessToken(ctx)
 		if err != nil {
 			return err
 		}
-		status, err := c.do(ctx, method, path, tok, body, out)
+		status, err := c.doWithOptions(ctx, method, path, tok, body, out, opts)
 		if status == http.StatusUnauthorized {
 			c.ResetAccess()
 			continue
@@ -234,9 +238,17 @@ func (e *apiError) Error() string {
 	return fmt.Sprintf("cloud: HTTP %d", e.Status)
 }
 
-// do sends a JSON request and decodes a JSON response into out. It returns
-// the HTTP status alongside any error; an error status yields an *apiError.
+type requestOptions struct {
+	bodyLimit int64
+	timeout   time.Duration
+}
+
+// do sends a JSON request with the default response size and client timeout.
 func (c *Client) do(ctx context.Context, method, path, bearer string, body, out any) (int, error) {
+	return c.doWithOptions(ctx, method, path, bearer, body, out, requestOptions{})
+}
+
+func (c *Client) doWithOptions(ctx context.Context, method, path, bearer string, body, out any, opts requestOptions) (int, error) {
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -255,14 +267,27 @@ func (c *Client) do(ctx context.Context, method, path, bearer string, body, out 
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
-	res, err := c.HTTP.Do(req)
+	hc := c.HTTP
+	if opts.timeout > 0 {
+		copyClient := *hc // retain proxy transport; never change the shared client's timeout
+		copyClient.Timeout = opts.timeout
+		hc = &copyClient
+	}
+	res, err := hc.Do(req)
 	if err != nil {
 		return 0, err
 	}
 	defer res.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	limit := opts.bodyLimit
+	if limit == 0 {
+		limit = 1 << 20
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil {
 		return res.StatusCode, err
+	}
+	if int64(len(data)) > limit {
+		return res.StatusCode, errors.New("cloud: response body too large")
 	}
 	if res.StatusCode >= 400 {
 		var e struct {

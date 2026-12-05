@@ -7,7 +7,9 @@ import { SearchPage } from "./pages/Search";
 import { TrafficPage } from "./pages/Traffic";
 import { ProductPage } from "./pages/Product";
 import { KeywordsPage } from "./pages/Keywords";
+import { BacklinksPage } from "./pages/Backlinks";
 import { HealthPage } from "./pages/Health";
+import { SkillsPage } from "./pages/Skills";
 import { TasksPage } from "./pages/Tasks";
 import { ReportsPage } from "./pages/Reports";
 import { PortfolioPage } from "./pages/Portfolio";
@@ -72,7 +74,7 @@ export function TabWorkspace({
   onChanged: () => void | Promise<void>;
   onCreditsUsed: () => void;
   onOpenSite: (id: number, days?: number) => void;
-  onGlobalSettings: (category: "同步" | "AI 模型") => void;
+  onGlobalSettings: (category: "同步" | "AI 模型" | "CLI Agent") => void;
 }) {
   const update = useRef(onUpdate);
   update.current = onUpdate;
@@ -145,15 +147,19 @@ export function TabWorkspace({
               ) : page === "traffic" ? (
                 <TrafficPage site={site} status={status} paused={paused} />
               ) : page === "product" ? (
-                <ProductPage site={site} status={status} paused={paused} />
+                <ProductPage site={site} status={status} paused={paused} onOpenOutreach={() => navigate("outreach")} />
               ) : page === "keywords" ? (
                 <KeywordsPage site={site} account={account} onCreditsUsed={onCreditsUsed} />
+              ) : page === "backlinks" ? (
+                <BacklinksPage site={site} />
               ) : page === "health" ? (
                 <HealthPage
                   openRevision={notice?.page === "health" ? notice.revision : undefined}
                   site={site}
                   openId={notice?.page === "health" ? notice.id : undefined}
                 />
+              ) : page === "skills" ? (
+                <SkillsPage site={site} />
               ) : page === "tasks" ? (
                 <TasksPage
                   openRevision={notice?.page === "tasks" ? notice.revision : undefined}
@@ -180,10 +186,22 @@ export function TabWorkspace({
                   status={status}
                   paused={paused}
                   onOpenHealth={() => navigate("health")}
-                  onOpenTraffic={(days) => openPeriod("traffic", days)}
-                  onOpenSearch={(source, days) => {
+                  onOpenTraffic={(days, metric, subTab) => {
+                    if (metric) store.set("traffic:traffic.metric", metric);
+                    if (subTab) store.set("traffic:traffic.tab", subTab);
+                    openPeriod("traffic", days);
+                  }}
+                  onOpenSearch={(source, days, metric) => {
                     store.set("search.source", source);
+                    if (metric) store.set("search:Search.metric", metric);
                     openPeriod("search", days);
+                  }}
+                  onOpenProduct={(days, metric) => {
+                    if (metric === "newUsers") store.set("product:users.metric", "new");
+                    else if (metric === "activeUsers") store.set("product:users.metric", "active");
+                    const section = metric === "errors" ? "errors" : metric === "rate5xx" ? "requests" : "users";
+                    store.set("product.focus", { section, rev: Date.now() });
+                    openPeriod("product", days);
                   }}
                   onOpenProgress={() => onGlobalSettings("同步")}
                 />
@@ -197,11 +215,14 @@ export function TabWorkspace({
           <AgentPanel
             site={site}
             tabScope={tab.kind}
+            active={active}
             initialSessionId={tab.sessionId}
             onSessionChange={onSessionChange}
             account={account}
             modelRev={modelRev}
             onOpenSettings={() => onGlobalSettings("AI 模型")}
+            onOpenCliSettings={() => onGlobalSettings("CLI Agent")}
+            onSiteChanged={onChanged}
           />
         </div>
       )}

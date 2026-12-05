@@ -21,6 +21,8 @@ type Service struct {
 	DB        *store.DB             // the app's database: approvals, sends, lists, keyed by Workspace.Root
 	Settings  func() map[string]any // the app's settings (sendingPaused, followupDays, …)
 	Mail      *MailState            // mailboxes, SMTP accounts and their secrets
+	// MailRoot, when non-empty, shares global SMTP accounts across per-domain workspaces.
+	MailRoot  string
 	// Sites reads a SiteMoment site's synced product data as a source (base SiteBase(id)); nil
 	// where there are no sites (tests, the CLI).
 	Sites func(base string) (gcsp.Reader, error)

@@ -68,8 +68,11 @@ type CrawledPage struct {
 	Canonical   string   `json:"canonical"`
 	// Noindex comes from the robots meta tag or the X-Robots-Tag header.
 	Noindex       bool `json:"noindex"`
-	InternalLinks int  `json:"internalLinks"`
-	Words         int  `json:"words"`
+	InternalLinks int   `json:"internalLinks"`
+	InLinks       int   `json:"inLinks"`
+	H2Count       int   `json:"h2Count"`
+	TimeMs        int64 `json:"timeMs"`
+	Words         int   `json:"words"`
 	Depth         int  `json:"depth"`
 	InSitemap     bool `json:"inSitemap"`
 	// LinkedFrom is the first crawled page found linking here ("" when only the sitemap lists it).
@@ -215,6 +218,15 @@ func Crawl(ctx context.Context, f *Fetcher, start string, opt CrawlOptions) (*Cr
 		}
 		frontier = next
 	}
+	for _, p := range res.Pages {
+		seenTargets := map[int]bool{}
+		for _, target := range p.links {
+			if idx, ok := c.seen[target]; ok && idx < len(res.Pages) && res.Pages[idx].URL != p.URL && !seenTargets[idx] {
+				seenTargets[idx] = true
+				res.Pages[idx].InLinks++
+			}
+		}
+	}
 	return res, nil
 }
 
@@ -348,7 +360,7 @@ func (c *crawler) fetchPage(ctx context.Context, u string, depth int) CrawledPag
 		}
 		return p
 	}
-	p.FinalURL, p.Status, p.Redirects = resp.FinalURL, resp.StatusCode, resp.Redirects
+	p.FinalURL, p.Status, p.Redirects, p.TimeMs = resp.FinalURL, resp.StatusCode, resp.Redirects, resp.TimeMs
 	p.HTML = isHTML(resp)
 	if !p.HTML {
 		return p
@@ -360,6 +372,7 @@ func (c *crawler) fetchPage(ctx context.Context, u string, depth int) CrawledPag
 	fa := extract(resp.FinalURL, resp.Body)
 	p.Title, p.Description, p.Canonical, p.Words = fa.Title, fa.Description, fa.Canonical, fa.Words
 	p.H1 = fa.H1
+	p.H2Count = fa.Headings.H2
 	p.InternalLinks = fa.Links.Internal
 	robots := strings.ToLower(fa.Robots + ", " + resp.Header.Get("X-Robots-Tag"))
 	p.Noindex = hasDirective(robots, "noindex") || hasDirective(robots, "none")

@@ -75,10 +75,18 @@ func (r *Reader) Manifest(ctx context.Context) (gcsp.Manifest, error) {
 		} `json:"event_types"`
 	}
 	json.Unmarshal([]byte(product.Manifest), &manifest)
+	seenAttr := map[string]bool{}
 	for _, a := range manifest.Attributes {
 		if a.Key != "" {
+			seenAttr[a.Key] = true
 			m.Attributes = append(m.Attributes, gcsp.AttributeSpec{Key: a.Key, Type: a.Type})
 		}
+	}
+	if !seenAttr["signed_up_at"] {
+		m.Attributes = append(m.Attributes, gcsp.AttributeSpec{Key: "signed_up_at", Type: "datetime"})
+	}
+	if !seenAttr["signed_up_day"] {
+		m.Attributes = append(m.Attributes, gcsp.AttributeSpec{Key: "signed_up_day", Type: "date"})
 	}
 	for _, t := range manifest.EventTypes {
 		if t.Type != "" {
@@ -178,6 +186,21 @@ func person(p store.MXDPPerson) gcsp.Person {
 	d := parseData(p.Data)
 	out.DisplayName, out.Locale, out.URL = p.DisplayName, p.Locale, d.URL
 	out.Attributes = flat(d.Attributes)
+	if p.CreatedAt > 0 || p.Day != "" {
+		if out.Attributes == nil {
+			out.Attributes = map[string]any{}
+		}
+		if p.CreatedAt > 0 {
+			if _, ok := out.Attributes["signed_up_at"]; !ok {
+				out.Attributes["signed_up_at"] = rfc3339(p.CreatedAt)
+			}
+		}
+		if p.Day != "" {
+			if _, ok := out.Attributes["signed_up_day"]; !ok {
+				out.Attributes["signed_up_day"] = p.Day
+			}
+		}
+	}
 	for _, i := range d.Identities {
 		if strings.TrimSpace(i.Value) == "" {
 			continue

@@ -142,7 +142,7 @@ func TestPortfolio(t *testing.T) {
 			t.Errorf("%s gsc = %v/%v, overview %+v/%+v", row.Host, *row.Clicks, *row.Impressions, o.Current, o.Previous)
 		}
 		for _, tl := range o.Tiles {
-			got := map[string]*float64{"sessions": row.Sessions, "bingClicks": row.BingClicks, "newUsers": row.NewUsers, "activeUsers": row.ActiveUsers, "errors": row.Errors, "rate5xx": row.Rate5xx}[tl.Metric]
+			got := map[string]*float64{"sessions": row.Sessions, "avgEngagementSeconds": row.AvgEngagementSeconds, "bingClicks": row.BingClicks, "newUsers": row.NewUsers, "activeUsers": row.ActiveUsers, "errors": row.Errors, "rate5xx": row.Rate5xx}[tl.Metric]
 			if got == nil || *got != tl.Current {
 				t.Errorf("%s %s = %v, overview tile %v", row.Host, tl.Metric, got, tl.Current)
 			}

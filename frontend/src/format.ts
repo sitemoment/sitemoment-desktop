@@ -18,6 +18,31 @@ export function fmtCompact(n: number): string {
 
 export const fmtPct = (ratio: number) => (ratio * 100).toFixed(2) + "%";
 
+/** Formats engagement / dwell duration in seconds: "42s", "1m 24s", "1.2h". */
+export function fmtDuration(sec: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return "0s";
+  const s = Math.round(sec);
+  if (s < 60) return `${s}s`;
+  if (s < 3600) {
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return rem > 0 ? `${m}m ${rem}s` : `${m}m`;
+  }
+  return `${(s / 3600).toFixed(1)}h`;
+}
+
+/** Conservative Google organic CTR benchmark for an average ranking position. */
+export function expectedCtr(pos: number): number {
+  if (pos <= 0) return 0;
+  if (pos <= 1.5) return 0.20;
+  if (pos <= 2.5) return 0.12;
+  if (pos <= 3.5) return 0.08;
+  if (pos <= 5.5) return 0.05;
+  if (pos <= 8.5) return 0.03;
+  if (pos <= 12.5) return 0.018;
+  return 0.01;
+}
+
 export function fmtBytes(b: number): string {
   if (b >= 1 << 30) return (b / (1 << 30)).toFixed(1) + " GB";
   if (b >= 1 << 20) return (b / (1 << 20)).toFixed(1) + " MB";
@@ -131,7 +156,7 @@ export const kindLabel: Record<KeywordKind, string> = { target: "目标词", fou
 /** Where and when a keyword number came from, e.g. "Bing 近 4 周 · 2026-11-10" (UTC date). */
 export function metricNote(m: Metric): string {
   if (m.value == null || !m.source) return "";
-  const src = m.source === "bing" ? "Bing 近 4 周" : "SiteMoment";
+  const src = m.source === "bing" ? "Bing 近 4 周" : m.source === "webcafe" ? "历史 SEO 数据" : "SiteMoment";
   return `${src} · ${new Date(m.at * 1000).toISOString().slice(0, 10)}`;
 }
 
@@ -223,8 +248,9 @@ export function noticeTarget(ref: string): "tasks" | "reports" | "health" | null
 /** The KPI tile's source tag. */
 export const tileSource = (t: Tile) => (t.source === "ga" ? "GA4" : t.source === "bing" ? "Bing" : "产品");
 
-/** A tile's value: a percentage for ratios, otherwise a compact count. */
-export const tileValue = (t: Tile) => (t.unit === "pct" ? fmtPct(t.current) : fmtCompact(t.current));
+/** A tile's value: percentage for ratios, duration for seconds, otherwise compact count. */
+export const tileValue = (t: Tile) =>
+  t.unit === "pct" ? fmtPct(t.current) : t.unit === "sec" ? fmtDuration(t.current) : fmtCompact(t.current);
 
 /** A tile's change against the period before: relative for counts, in
  * percentage points for ratios; for errors and 5xx a drop is good. */

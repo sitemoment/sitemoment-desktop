@@ -13,17 +13,19 @@ import "./styles/app.css";
 
 type Status = { available: boolean; reason: string };
 
-/** `site` limits the page to a site's people (its tab); null shows every site (全部站点). */
+/** `site` opens that domain's isolated outreach workspace (<DataDir>/sites/<host>/outreach); null opens the global workspace (全部站点). */
 export default function OutreachRoot({
   active,
   site,
   onProjectCreated,
+  onRootChange,
   request,
   onState,
 }: {
   active: boolean;
   site: OutreachSite | null;
   onProjectCreated: (host: string, project: string) => Promise<void>;
+  onRootChange?: (root: string) => void;
   request?: { page: OutreachPage; id: number };
   onState?: (state: OutreachState) => void;
 }) {
@@ -49,7 +51,7 @@ export default function OutreachRoot({
     );
   return (
     <div className="odx" lang={locale}>
-      <App active={active} site={site} onProjectCreated={onProjectCreated} request={request} onState={onState} />
+      <App active={active} site={site} onProjectCreated={onProjectCreated} onRootChange={onRootChange} request={request} onState={onState} />
     </div>
   );
 }

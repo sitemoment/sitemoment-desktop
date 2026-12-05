@@ -42,9 +42,13 @@ type App struct {
 	Executable string
 	// Sites reads SiteMoment's sites as sources (service.Service.Sites); nil without them.
 	Sites func(base string) (gcsp.Reader, error)
-	// Managed is 外联's one workspace, in SiteMoment's data folder; OpenDefault opens it.
+	// Managed is 外联's global/legacy workspace, in SiteMoment's data folder; OpenDefault opens it.
+	// SitesRoot, when set, holds per-domain isolated outreach workspaces at <SitesRoot>/<host>/outreach.
+	// MailRoot, when set, shares global SMTP accounts across all per-domain outreach workspaces.
 	// ManagedBlocked, when set, says why it can't open yet (a workspace still to move in).
 	Managed        string
+	SitesRoot      string
+	MailRoot       string
 	ManagedBlocked error
 	// Opened runs (in the background) when a workspace has opened: SiteMoment syncs its sites'
 	// users into it.
@@ -223,7 +227,7 @@ func (a *App) load(ctx context.Context, root string, create bool, template strin
 	}
 	docs := service.NewDocs(pool, a.Emit)
 	return &Workspace{Service: &service.Service{Workspace: ws, Docs: docs, DB: a.DB, Settings: a.Config, Sites: a.Sites,
-		Mail: &service.MailState{Fetcher: a.Fetcher, Secrets: a.Secrets}}, Pool: pool}, nil
+		MailRoot: a.MailRoot, Mail: &service.MailState{Fetcher: a.Fetcher, Secrets: a.Secrets}}, Pool: pool}, nil
 }
 
 func (a *App) opened(root string) (map[string]any, error) {

@@ -19,7 +19,9 @@ import (
 	"github.com/sitemoment/sitemoment-desktop/internal/app"
 	"github.com/sitemoment/sitemoment-desktop/internal/bing"
 	"github.com/sitemoment/sitemoment-desktop/internal/bingsync"
+	"github.com/sitemoment/sitemoment-desktop/internal/cliagent"
 	"github.com/sitemoment/sitemoment-desktop/internal/cloud"
+	"github.com/sitemoment/sitemoment-desktop/internal/cloudflare"
 	"github.com/sitemoment/sitemoment-desktop/internal/collect"
 	"github.com/sitemoment/sitemoment-desktop/internal/devbridge"
 	"github.com/sitemoment/sitemoment-desktop/internal/gasync"
@@ -30,10 +32,12 @@ import (
 	"github.com/sitemoment/sitemoment-desktop/internal/netproxy"
 	outreachcli "github.com/sitemoment/sitemoment-desktop/internal/outreach/cli"
 	outreachversion "github.com/sitemoment/sitemoment-desktop/internal/outreach/version"
+	"github.com/sitemoment/sitemoment-desktop/internal/pagespeed"
 	"github.com/sitemoment/sitemoment-desktop/internal/paths"
 	"github.com/sitemoment/sitemoment-desktop/internal/rank"
 	"github.com/sitemoment/sitemoment-desktop/internal/ratelimit"
 	"github.com/sitemoment/sitemoment-desktop/internal/secret"
+	"github.com/sitemoment/sitemoment-desktop/internal/smcli"
 	"github.com/sitemoment/sitemoment-desktop/internal/store"
 	"github.com/sitemoment/sitemoment-desktop/internal/tasks"
 	"github.com/sitemoment/sitemoment-desktop/internal/updates"
@@ -93,6 +97,9 @@ func main() {
 			os.Exit(code)
 		}
 		log.Fatal("usage: sitemoment-desktop outreach mcp --workspace <folder> | outreach source check <url> --token <token>")
+	}
+	if len(os.Args) > 1 && os.Args[1] == "cli" {
+		os.Exit(smcli.Run(context.Background(), os.Args[2:], os.Stdout, os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "mcp" {
 		log.SetOutput(os.Stderr)
@@ -158,6 +165,17 @@ func main() {
 	gsc := &google.GSC{HTTP: httpc}
 	ga := &google.GA{HTTP: httpc}
 	bingc := &bing.Client{HTTP: httpc}
+	psic := &pagespeed.Client{HTTP: proxy.Client(120 * time.Second)}
+	cfc := &cloudflare.Client{HTTP: httpc}
+	edgeSvc := &app.EdgeService{Store: st, Secrets: secrets, PSI: psic, Cloud: cl, Cloudflare: cfc}
+	seoAPISvc := &app.SEOAPIService{
+		Store:         st,
+		Cloud:         cl,
+		SuggestClient: webdata.NewSuggest(webdata.DefaultSuggestURL, webdata.WithProxy(proxy.Proxy)),
+	}
+	app.CleanupLegacySEOKeys(ctx, st, secrets)
+	backlinkSvc := &app.BacklinkService{Store: st, HTTP: httpc}
+	skillSvc := &app.SkillService{Store: st, DataDir: dir}
 	tokens := &app.GoogleTokens{OAuth: oauth, Secrets: secrets, Config: googleConfig}
 	bingKeys := &app.BingKeys{Secrets: secrets}
 	mxdpTokens := &app.MXDPTokens{Secrets: secrets}
@@ -206,6 +224,13 @@ func main() {
 	}
 	defer out.Close()
 
+	cliAgentSvc := &app.CLIAgentService{
+		Store:   st,
+		Manager: cliagent.NewManager(dispatch),
+		DataDir: dir,
+	}
+	defer cliAgentSvc.Shutdown()
+
 	progress := func(p gscsync.Progress) { emit("sync:progress", p) }
 	// googleLimiter conservatively paces GSC and GA4 requests per Google
 	// account (they share the account's API quota), across every site and
@@ -237,6 +262,7 @@ func main() {
 	syncSvc.After = func(siteID int64) {
 		ops.EvaluateTasks(ctx, siteID)
 		out.SiteSynced(siteID) // the site's product users into 外联
+		go func() { _, _ = edgeSvc.SyncCloudflare(ctx, siteID, 28) }()
 	}
 	// save asks where to export a report (the system save dialog, over the main window).
 	save := func(name string) (string, error) {
@@ -316,9 +342,13 @@ func main() {
 			requestClose()
 			return false
 		},
-		OnShutdown: out.Close,
+		OnShutdown: func() {
+			cliAgentSvc.Shutdown()
+			out.Close()
+		},
 		Services: append([]application.Service{
 			application.NewService(closeService),
+			application.NewService(cliAgentSvc),
 			application.NewService(&devbridge.Service{Store: st, ChooseDir: func() (string, error) {
 				d := wapp.Dialog.OpenFile().CanChooseFiles(false).CanChooseDirectories(true)
 				if w := mainWin.Load(); w != nil {
@@ -335,8 +365,13 @@ func main() {
 			application.NewService(&app.OverviewService{Store: st}),
 			application.NewService(&app.TrafficService{Store: st}),
 			application.NewService(&app.SearchService{Store: st}),
+			application.NewService(&app.GrowthService{Store: st}),
+			application.NewService(edgeSvc),
+			application.NewService(seoAPISvc),
+			application.NewService(backlinkSvc),
+			application.NewService(skillSvc),
 			application.NewService(portfolio),
-			application.NewService(&app.KeywordService{Store: st, Cloud: cl, Bing: bingc, BingKeys: bingKeys}),
+			application.NewService(&app.KeywordService{Store: st, Cloud: cl, SEO: seoAPISvc, Bing: bingc, BingKeys: bingKeys}),
 			application.NewService(&app.UIService{Store: st}),
 			application.NewService(&app.InfoService{Version: version, DataDir: dir, DBPath: dbPath}),
 			application.NewService(&app.ModelService{Models: models}),
@@ -411,6 +446,19 @@ func main() {
 	// task checks after them and a weekly report per site; old product
 	// data is pruned once a day.
 	go app.RunOpsLoop(ctx, ops, 10*time.Minute)
+
+	stopSEORelay, err := smcli.StartRelay(ctx, dir, cl, func(ctx context.Context) error {
+		_, err := (&app.AccountService{Cloud: cl, Open: open}).Login(ctx)
+		if err == nil {
+			dispatch("account:changed", nil)
+		}
+		return err
+	})
+	if err != nil {
+		log.Printf("SEO CLI bridge unavailable: %v", err)
+	} else {
+		defer stopSEORelay()
+	}
 
 	if err := wapp.Run(); err != nil {
 		log.Fatal(err)

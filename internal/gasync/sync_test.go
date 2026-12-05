@@ -53,7 +53,7 @@ func (f *fakeGA) Report(ctx context.Context, token, property string, r google.GA
 		if len(r.Dimensions) == 2 {
 			dims = append(dims, "/")
 		}
-		rows = append(rows, google.GARow{Dims: dims, Metrics: []float64{5, 4, 3, 1}})
+		rows = append(rows, google.GARow{Dims: dims, Metrics: []float64{5, 4, 3, 1, 150, 10}})
 	}
 	return rows, nil
 }
@@ -101,7 +101,7 @@ func TestSyncSiteBackfillsThenRefreshesTail(t *testing.T) {
 		t.Fatalf("requests = %d, want 8", res.Requests)
 	}
 	tot, _ := st.GATotals(ctx, site.ID, "2026-10-09", "2026-11-09")
-	if tot.Sessions != 32*5 || tot.KeyEvents != 32 {
+	if tot.Sessions != 32*5 || tot.KeyEvents != 32 || tot.EngagementSeconds != 32*150 || tot.PageViews != 32*10 {
 		t.Fatalf("totals = %+v", tot)
 	}
 	if days, _ := st.SyncDays(ctx, site.ID, "ga", "landing"); len(days) != 32 {

@@ -351,6 +351,7 @@ func (s *Service) List(ctx context.Context, id string) (map[string]any, error) {
 			}
 		}
 	}
+	mxdp := s.mxdpMetaByExternal()
 	out := []map[string]any{}
 	current := map[string]bool{}
 	for _, m := range members {
@@ -370,7 +371,24 @@ func (s *Service) List(ctx context.Context, id string) (map[string]any, error) {
 		if contact != "" {
 			c = contact
 		}
+		signedUp := firstNonEmptyAttr(m.Attributes, "signed_up_at", "created_at", "registered_at", "signed_up_day")
+		lastActive := firstNonEmptyAttr(m.Attributes, "last_active_at", "last_seen_at", "last_login_at")
+		plan := firstNonEmptyAttr(m.Attributes, "plan", "tier", "subscription", "billing_plan")
+		if ext := m.Identity[1]; ext != "" {
+			if pm, ok := mxdp[ext]; ok {
+				if signedUp == "" {
+					signedUp = pm.signedUpAt
+				}
+				if lastActive == "" {
+					lastActive = pm.lastActiveAt
+				}
+				if plan == "" {
+					plan = pm.plan
+				}
+			}
+		}
 		out = append(out, map[string]any{"key": m.Key, "name": m.Name, "email": m.Email, "contact": c, "stage": m.Stage, "attributes": m.Attributes,
+			"signed_up_at": signedUp, "last_active_at": lastActive, "plan": plan,
 			"evidence": m.Evidence, "status": item.Status, "draft": item.Draft, "draft_status": status[item.Draft], "error": item.Error})
 	}
 	for key, item := range items {

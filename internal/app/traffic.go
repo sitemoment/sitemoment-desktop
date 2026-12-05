@@ -10,13 +10,18 @@ import (
 // TrafficService reads GA4 and Bing data kept locally, without network calls.
 type TrafficService struct{ Store *store.Store }
 
-// TrafficTotals adds a session-weighted engagement rate to GA4 totals.
+// TrafficTotals adds session-weighted engagement, bounce, dwell time and page-view metrics to GA4 totals.
 type TrafficTotals struct {
-	Sessions        float64 `json:"sessions"`
-	Users           float64 `json:"users"`
-	EngagedSessions float64 `json:"engagedSessions"`
-	EngagementRate  float64 `json:"engagementRate"`
-	KeyEvents       float64 `json:"keyEvents"`
+	Sessions             float64 `json:"sessions"`
+	Users                float64 `json:"users"`
+	EngagedSessions      float64 `json:"engagedSessions"`
+	EngagementRate       float64 `json:"engagementRate"`
+	BounceRate           float64 `json:"bounceRate"`
+	EngagementSeconds    float64 `json:"engagementSeconds"`
+	AvgEngagementSeconds float64 `json:"avgEngagementSeconds"`
+	PageViews            float64 `json:"pageViews"`
+	ViewsPerSession      float64 `json:"viewsPerSession"`
+	KeyEvents            float64 `json:"keyEvents"`
 }
 
 // BingTrafficTotals is daily traffic; CTR is clicks divided by impressions.
@@ -112,22 +117,38 @@ func (t *TrafficService) Bing(ctx context.Context, siteID int64, days int) (Bing
 // overview's GA4 tile. An empty window means nothing has been synced yet;
 // a fetched period with no rows is a valid zero-traffic period.
 type TrafficSummary struct {
-	SiteID    int64                `json:"siteId"`
-	Property  string               `json:"property"`
-	Window    ProductWindow        `json:"window"`
-	NewestDay string               `json:"newestDay"`
-	Current   TrafficTotals        `json:"current"`
-	Previous  TrafficTotals        `json:"previous"`
-	Daily     []store.DayValue     `json:"daily"`
-	PrevDaily []store.DayValue     `json:"prevDaily"`
-	Landing   []store.GATrafficRow `json:"landing"`
-	Channels  []store.GATrafficRow `json:"channels"`
+	SiteID              int64                `json:"siteId"`
+	Property            string               `json:"property"`
+	Window              ProductWindow        `json:"window"`
+	NewestDay           string               `json:"newestDay"`
+	Current             TrafficTotals        `json:"current"`
+	Previous            TrafficTotals        `json:"previous"`
+	Daily               []store.DayValue     `json:"daily"`
+	PrevDaily           []store.DayValue     `json:"prevDaily"`
+	EngagementDaily     []store.DayValue     `json:"engagementDaily"`
+	PrevEngagementDaily []store.DayValue     `json:"prevEngagementDaily"`
+	RateDaily           []store.DayValue     `json:"rateDaily"`
+	PrevRateDaily       []store.DayValue     `json:"prevRateDaily"`
+	ViewsDaily          []store.DayValue     `json:"viewsDaily"`
+	PrevViewsDaily      []store.DayValue     `json:"prevViewsDaily"`
+	Landing             []store.GATrafficRow `json:"landing"`
+	Channels            []store.GATrafficRow `json:"channels"`
 }
 
 func trafficTotals(t store.GATotals) TrafficTotals {
-	r := TrafficTotals{Sessions: t.Sessions, Users: t.Users, EngagedSessions: t.EngagedSessions, KeyEvents: t.KeyEvents}
+	r := TrafficTotals{
+		Sessions:          t.Sessions,
+		Users:             t.Users,
+		EngagedSessions:   t.EngagedSessions,
+		EngagementSeconds: t.EngagementSeconds,
+		PageViews:         t.PageViews,
+		KeyEvents:         t.KeyEvents,
+	}
 	if t.Sessions > 0 {
 		r.EngagementRate = t.EngagedSessions / t.Sessions
+		r.BounceRate = max(0, min(1, 1-r.EngagementRate))
+		r.AvgEngagementSeconds = t.EngagementSeconds / t.Sessions
+		r.ViewsPerSession = t.PageViews / t.Sessions
 	}
 	return r
 }
@@ -140,7 +161,11 @@ func (t *TrafficService) Summary(ctx context.Context, siteID int64, days int) (T
 		return TrafficSummary{}, err
 	}
 	s := TrafficSummary{SiteID: siteID, Property: site.GAProperty, Window: ProductWindow{Days: normDays(days)},
-		Daily: []store.DayValue{}, PrevDaily: []store.DayValue{}, Landing: []store.GATrafficRow{}, Channels: []store.GATrafficRow{}}
+		Daily: []store.DayValue{}, PrevDaily: []store.DayValue{},
+		EngagementDaily: []store.DayValue{}, PrevEngagementDaily: []store.DayValue{},
+		RateDaily: []store.DayValue{}, PrevRateDaily: []store.DayValue{},
+		ViewsDaily: []store.DayValue{}, PrevViewsDaily: []store.DayValue{},
+		Landing: []store.GATrafficRow{}, Channels: []store.GATrafficRow{}}
 	if site.GAProperty == "" {
 		return s, nil
 	}
@@ -162,16 +187,30 @@ func (t *TrafficService) Summary(ctx context.Context, siteID int64, days int) (T
 		return s, err
 	}
 	s.Current, s.Previous = trafficTotals(cur), trafficTotals(prev)
-	daily, err := t.Store.GADaily(ctx, siteID, w.From, w.To)
-	if err != nil {
-		return s, err
-	}
-	prevDaily, err := t.Store.GADaily(ctx, siteID, w.PrevFrom, w.PrevTo)
-	if err != nil {
-		return s, err
-	}
 	from, to, prevFrom, prevTo := w.bounds()
-	s.Daily, s.PrevDaily = fillDayValues(from, to, daily), fillDayValues(prevFrom, prevTo, prevDaily)
+	loadSeries := func(metric string) ([]store.DayValue, []store.DayValue, error) {
+		curPts, err := t.Store.GADailyMetric(ctx, siteID, metric, w.From, w.To)
+		if err != nil {
+			return nil, nil, err
+		}
+		prevPts, err := t.Store.GADailyMetric(ctx, siteID, metric, w.PrevFrom, w.PrevTo)
+		if err != nil {
+			return nil, nil, err
+		}
+		return fillDayValues(from, to, curPts), fillDayValues(prevFrom, prevTo, prevPts), nil
+	}
+	if s.Daily, s.PrevDaily, err = loadSeries("sessions"); err != nil {
+		return s, err
+	}
+	if s.EngagementDaily, s.PrevEngagementDaily, err = loadSeries("avgEngagementSeconds"); err != nil {
+		return s, err
+	}
+	if s.RateDaily, s.PrevRateDaily, err = loadSeries("engagementRate"); err != nil {
+		return s, err
+	}
+	if s.ViewsDaily, s.PrevViewsDaily, err = loadSeries("pageViews"); err != nil {
+		return s, err
+	}
 	if s.Landing, err = t.Store.GATraffic(ctx, siteID, "landing", w.From, w.To, w.PrevFrom, w.PrevTo); err != nil {
 		return s, err
 	}

@@ -2,19 +2,21 @@ import { Service as DevbridgeService } from "../bindings/github.com/sitemoment/s
 import type { BridgeSettings, BridgeView } from "./devbridge";
 import { Browser, Clipboard, Events, type CancellablePromise } from "@wailsio/runtime";
 import {
-  UIService, AccountService, AgentService, BingService, CollectorService, GoogleService, HealthService, InfoService, KeywordService, ModelService, NoticeService,
-  OverviewService, SearchService, PortfolioService, ProductService, ReportService, SiteService, SyncService, TaskService, TrafficService,
+  UIService, AccountService, AgentService, BacklinkService, BingService, CLIAgentService, CollectorService, EdgeService, GoogleService, GrowthService, HealthService, InfoService, KeywordService, ModelService, NoticeService,
+  OverviewService, SearchService, SEOAPIService, SkillService, PortfolioService, ProductService, ReportService, SiteService, SyncService, TaskService, TrafficService,
 } from "../bindings/github.com/sitemoment/sitemoment-desktop/internal/app";
 import type {
-  Account, BingSite, CloudQuote, CollectorStats, CollectorView, Connection, FetchResult, GAProperty, HealthView, Info, KeywordKind, KeywordList,
-  ModelSettings, NoticeList, Overview, PageFilter, Portfolio, PageList, Property, Report, RunView, SessionView, Site, SiteHealth, SiteProgress, SpendMode,
-  SyncStatus, TaskView, GoogleSearchSummary, TrafficSummary, BingTrafficSummary, Transcript,
+  Account, BacklinkStatus, BingSite, CFSummary, CFZone, CLIAgentSettings, CLIAgentState, CLIBufferSnapshot, CLISessionInfo, CloudQuote, CollectorStats, CollectorView, Connection, FetchResult, FlywheelDispatch, GAProperty, GrowthAction, HealthView, Info, KeywordKind, KeywordList,
+  ModelSettings, NoticeList, Overview, PageFilter, Portfolio, PageList, Property, PSISummary, Report, RunView, SEOAPIBalance, SEOAPIStatus, SEOAuditReport, SessionView, Site, SiteBacklinks, SiteGrowth, SiteHealth, SiteProgress, SkillView, SpendMode,
+  StartCLIAgentRequest, SubmissionKit, SyncStatus, TaskConditionInput, TaskView, GoogleSearchSummary, TrafficSummary, BingTrafficSummary, Transcript, URLInspection,
 } from "./types";
 import type { ProductAI, ProductErrorDetail, ProductErrors, ProductEvents, ProductInfo, ProductRequests, ProductSummary } from "./types";
-import { AppService as OutreachAppService } from "../bindings/github.com/sitemoment/sitemoment-desktop/internal/outreach/services";
+import { AppService as OutreachAppService, SystemService as OutreachSystemService } from "../bindings/github.com/sitemoment/sitemoment-desktop/internal/outreach/services";
 import { outreachProjectsChanged } from "./outreach-projects";
 /** The UI setting with each site's extra 外联 projects. */
 const outreachProjectsKey = "ui.outreach.projects";
+/** The UI setting with each site's default SMTP sender account id. */
+const outreachSiteSmtpKey = "ui.outreach.smtp";
 import { Service as UpdateService } from "../bindings/github.com/sitemoment/sitemoment-desktop/internal/updates";
 import type { UpdateStatus } from "./types";
 import { NetworkService, NotifyService } from "../bindings/github.com/sitemoment/sitemoment-desktop/internal/app";
@@ -57,10 +59,37 @@ export const api = {
     await call<void>(UIService.Save({ [outreachProjectsKey]: JSON.stringify(byHost) }));
     window.dispatchEvent(new Event(outreachProjectsChanged));
   },
+  /** 外联: each site's default SMTP sender account id, by host. */
+  outreachSiteSmtp: async (): Promise<Record<string, string>> => {
+    const values = await call<Record<string, string>>(UIService.Load([outreachSiteSmtpKey]));
+    try {
+      const parsed = JSON.parse(values[outreachSiteSmtpKey] || "{}");
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  },
+  saveOutreachSiteSmtp: async (byHost: Record<string, string>) => {
+    await call<void>(UIService.Save({ [outreachSiteSmtpKey]: JSON.stringify(byHost) }));
+    window.dispatchEvent(new Event(outreachProjectsChanged));
+  },
+  /** Globally configured SMTP accounts available for per-domain outreach defaults. */
+  outreachSMTPAccounts: () =>
+    call<{ id: string; name: string; settings?: Record<string, unknown>; status?: string }[] | null>(
+      OutreachAppService.SMTPAccounts(),
+    ).then((list) => list ?? []),
+  /** Physical per-domain outreach workspace folder path: <DataDir>/sites/<host>/outreach. */
+  outreachSiteWorkspacePath: (host: string) => call<string>(OutreachAppService.SiteWorkspacePath(host)),
+  /** Reveals an outreach workspace folder in Finder (creating/opening it first when host is given). */
+  revealOutreachSiteWorkspace: async (host: string, projects: string[] = []) => {
+    const info = await call<{ root?: string }>(OutreachAppService.OpenSiteWorkspace(host, projects));
+    if (info?.root) await call<void>(OutreachSystemService.RevealWorkspace(info.root));
+  },
   /** The outreach workspace's projects (the last workspace 外联 had open). */
   outreachWorkspaceProjects: () => call<string[] | null>(OutreachAppService.Projects()).then((p) => p ?? []),
  devbridge: () => call<BridgeView>(DevbridgeService.Get()),
  saveDevbridge: (settings: BridgeSettings) => call<void>(DevbridgeService.Save(settings)),
+ enableAllDevbridgeSites: () => call<void>(DevbridgeService.EnableAllSites()),
  associateDevbridgeRepo: (id: number) => call<string>(DevbridgeService.AssociateRepo(id)),
  clearDevbridgeRepo: (id: number) => call<void>(DevbridgeService.ClearRepo(id)),
  writeDevbridgeSite: (id: number) => call<string>(DevbridgeService.WriteSiteFile(id)),
@@ -97,6 +126,14 @@ export const api = {
   trafficSummary: (id: number, days: number) => call<TrafficSummary>(TrafficService.Summary(id, days)),
   bingTraffic: (id: number, days: number) => call<BingTrafficSummary>(TrafficService.Bing(id, days)),
   portfolio: (days: number) => call<Portfolio>(PortfolioService.Get(days)),
+  siteGrowth: (siteId: number, days: number) => call<SiteGrowth>(GrowthService.Site(siteId, days)),
+  portfolioGrowth: (days: number) => call<GrowthAction[]>(GrowthService.Portfolio(days)),
+  inspectURL: (siteId: number, url: string, days: number) => call<URLInspection>(GrowthService.InspectURL(siteId, url, days)),
+  recordDispatch: (siteId: number, actionKey: string, kind: string, title: string, baseline = 0) =>
+    call<void>(GrowthService.RecordDispatch(siteId, actionKey, kind, title, baseline)),
+  setDispatchStatus: (actionKey: string, status: "dispatched" | "verified") =>
+    call<void>(GrowthService.SetDispatchStatus(actionKey, status)),
+  dispatches: (siteId = 0) => call<FlywheelDispatch[]>(GrowthService.Dispatches(siteId)),
   // Product data (MXDP). The token goes to the keychain on the Go side and is never returned.
   productInfo: (siteId: number) => call<ProductInfo>(ProductService.Info(siteId)),
   connectProduct: (siteId: number, base: string, token: string) => call<ProductInfo>(ProductService.Connect(siteId, base, token)),
@@ -157,6 +194,8 @@ export const api = {
   healthScores: () => call<SiteHealth[] | null>(HealthService.Scores()),
   pages: (siteId: number, filter: PageFilter, contains: string) => call<PageList>(HealthService.Pages(siteId, filter, contains)),
   tasks: (siteId: number) => call<TaskView[] | null>(TaskService.List(siteId)),
+  createTask: (siteId: number, title: string, detail: string, days: number, conds: TaskConditionInput[]) =>
+    call<TaskView>(TaskService.Create(siteId, title, detail, days, conds as never)),
   confirmTask: (id: number) => call<TaskView>(TaskService.Confirm(id)),
   dismissTask: (id: number) => call<void>(TaskService.Dismiss(id)),
   deleteTask: (id: number) => call<void>(TaskService.Delete(id)),
@@ -172,6 +211,59 @@ export const api = {
   markNoticeRead: (id: number) => call<void>(NoticeService.MarkRead(id)),
   proxyStatus: () => call<ProxyStatus>(NetworkService.Status()),
   testNetwork: () => call<Probe[]>(NetworkService.Test()),
+  // Google PageSpeed Insights / CrUX & Cloudflare Free
+  psiSummary: (siteId: number, strategy: "mobile" | "desktop") => call<PSISummary>(EdgeService.PSISummary(siteId, strategy)),
+  runPSI: (siteId: number, strategy: "mobile" | "desktop", urls: string[] = []) => call<PSISummary>(EdgeService.RunPSI(siteId, strategy, urls)),
+  cfKeys: () => call<Connection[]>(EdgeService.CFKeys()),
+  addCFKey: (token: string) => call<Connection>(EdgeService.AddCFKey(token)),
+  removeCFKey: (account: string) => call<void>(EdgeService.RemoveCFKey(account)),
+  cfZones: (account: string) => call<CFZone[]>(EdgeService.CFZones(account)),
+  bindCloudflare: (siteId: number, account: string, zoneId: string, zoneName: string) =>
+    call<void>(EdgeService.BindCloudflare(siteId, account, zoneId, zoneName)),
+  syncCloudflare: (siteId: number, days: number) => call<CFSummary>(EdgeService.SyncCloudflare(siteId, days)),
+  cfSummary: (siteId: number, days: number) => call<CFSummary>(EdgeService.CFSummary(siteId, days)),
+  // Local CLI Agents (Orca-style PTY terminal)
+  cliAgentState: () => call<CLIAgentState>(CLIAgentService.State()),
+  saveCLIAgentSettings: (settings: CLIAgentSettings) => call<CLIAgentState>(CLIAgentService.SaveSettings(settings as never)),
+  refreshCLIAgents: () => call<CLIAgentState>(CLIAgentService.RefreshAgents()),
+  installSMCLI: () => call<CLIAgentState>(CLIAgentService.InstallSMCLI()),
+  startCLIAgent: (req: StartCLIAgentRequest) => call<CLISessionInfo>(CLIAgentService.Start({
+    siteId: req.siteId,
+    agent: req.agent,
+    cwd: req.cwd ?? "",
+    title: req.title ?? "",
+    initialPrompt: req.initialPrompt ?? "",
+    cols: req.cols ?? 96,
+    rows: req.rows ?? 28,
+  })),
+  writeCLIAgent: (sessionId: string, data: string) => call<void>(CLIAgentService.Write(sessionId, data)),
+  sendCLIAgentPrompt: (sessionId: string, prompt: string) => call<void>(CLIAgentService.SendPrompt(sessionId, prompt)),
+  resizeCLIAgent: (sessionId: string, cols: number, rows: number) => call<void>(CLIAgentService.Resize(sessionId, cols, rows)),
+  stopCLIAgent: (sessionId: string) => call<void>(CLIAgentService.Stop(sessionId)),
+  removeCLIAgent: (sessionId: string) => call<void>(CLIAgentService.Remove(sessionId)),
+  cliAgentBuffer: (sessionId: string) => call<CLIBufferSnapshot>(CLIAgentService.Buffer(sessionId)),
+  cliAgentSessions: () => call<CLISessionInfo[]>(CLIAgentService.Sessions()),
+  // Public SEO data through the SiteMoment relay
+  seoAPIStatus: () => call<SEOAPIStatus>(SEOAPIService.Status()),
+  seoAPIBalance: () => call<SEOAPIBalance>(SEOAPIService.CheckBalance()),
+  // Backlinks cold-start directory workspace (Top 20 high-DR directories + submission kit + live verification)
+  backlinks: (siteId: number) => call<SiteBacklinks>(BacklinkService.Get(siteId)),
+  saveBacklinkKit: (siteId: number, kit: SubmissionKit) => call<SiteBacklinks>(BacklinkService.SaveKit(siteId, kit)),
+  updateBacklink: (siteId: number, id: string, status: BacklinkStatus, listingUrl: string, notes: string) =>
+    call<SiteBacklinks>(BacklinkService.UpdateEntry(siteId, id, status, listingUrl, notes)),
+  addCustomBacklink: (siteId: number, name: string, submitUrl: string, linkType: string, dr: number, notes: string) =>
+    call<SiteBacklinks>(BacklinkService.AddCustom(siteId, name, submitUrl, linkType, dr, notes)),
+  removeCustomBacklink: (siteId: number, id: string) => call<SiteBacklinks>(BacklinkService.RemoveCustom(siteId, id)),
+  verifyBacklink: (siteId: number, id: string) => call<SiteBacklinks>(BacklinkService.VerifyEntry(siteId, id)),
+  verifyAllBacklinks: (siteId: number) => call<SiteBacklinks>(BacklinkService.VerifyAll(siteId)),
+  // Built-in SiteMoment AI Skills (enable, sync to Claude/Codex/Antigravity/repo, run static SEO audit)
+  skills: (siteId: number) => call<SkillView[]>(SkillService.List(siteId)),
+  setSkillEnabled: (skillId: string, enabled: boolean, siteId: number) =>
+    call<SkillView[]>(SkillService.SetEnabled(skillId, enabled, siteId)),
+  syncSkillToAgent: (skillId: string, target: "claude" | "codex" | "antigravity" | "all" | "repo", install: boolean, siteId: number) =>
+    call<SkillView[]>(SkillService.SyncToAgent(skillId, target, install, siteId)),
+  runSEOAudit: (siteId: number, target: string, maxPages = 8) =>
+    call<SEOAuditReport>(SkillService.RunSEOAudit(siteId, target, maxPages)),
 };
 
 /** Copies text with the native clipboard (WKWebView may refuse navigator.clipboard). */

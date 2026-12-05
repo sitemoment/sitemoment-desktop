@@ -55,7 +55,7 @@ func TestTrafficSummary(t *testing.T) {
 	if s.Window.From != "2026-11-02" || s.Window.To != "2026-11-08" || s.Window.PrevFrom != "2026-10-26" || s.Window.PrevTo != "2026-11-01" || s.NewestDay != "2026-11-08" {
 		t.Fatalf("window = %+v, newest %s", s.Window, s.NewestDay)
 	}
-	if s.Current != (TrafficTotals{Sessions: 100, Users: 60, EngagedSessions: 60, EngagementRate: .6, KeyEvents: 10}) || s.Previous != (TrafficTotals{Sessions: 40, Users: 10, EngagedSessions: 20, EngagementRate: .5, KeyEvents: 4}) {
+	if s.Current != (TrafficTotals{Sessions: 100, Users: 60, EngagedSessions: 60, EngagementRate: .6, BounceRate: .4, KeyEvents: 10}) || s.Previous != (TrafficTotals{Sessions: 40, Users: 10, EngagedSessions: 20, EngagementRate: .5, BounceRate: .5, KeyEvents: 4}) {
 		t.Fatalf("totals = %+v / %+v", s.Current, s.Previous)
 	}
 	if len(s.Daily) != 7 || len(s.PrevDaily) != 7 || s.Daily[0].Value != 80 || s.Daily[1].Value != 0 || s.Daily[6].Day != "2026-11-08" || s.Daily[6].Value != 0 || s.PrevDaily[0].Value != 10 || s.PrevDaily[6].Value != 30 {

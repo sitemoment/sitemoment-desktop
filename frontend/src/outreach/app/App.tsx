@@ -40,9 +40,9 @@ import {
 export type View = "today" | "people" | "person" | "table" | "lists" | "mail" | "sources" | "settings" | "help";
 
 
-/** A SiteMoment site as outreach sees it (站点=项目): the projects its people are in, its own
- *  (named after the host, where its product users go) first. */
-export type OutreachSite = { host: string; projects: string[] };
+/** A SiteMoment site as outreach sees it: its host (physical directory sites/<host>/outreach),
+ *  optional extra legacy projects, and per-domain default SMTP sender account id. */
+export type OutreachSite = { host: string; projects: string[]; defaultSmtp?: string };
 
 /** The outreach page. `active` is false while SiteMoment shows another page: the page stays
  * mounted (editors, terminals) but leaves the keyboard alone. With `site` it shows only that
@@ -56,12 +56,14 @@ export function App({
   active = true,
   site = null,
   onProjectCreated,
+  onRootChange,
   request,
   onState,
 }: {
   active?: boolean;
   site?: OutreachSite | null;
   onProjectCreated?: (host: string, project: string) => Promise<void>;
+  onRootChange?: (root: string) => void;
   /** A page SiteMoment's menu asked for; id changes with every click. */
   request?: { page: OutreachPage; id: number };
   onState?: (state: OutreachState) => void;
@@ -69,15 +71,17 @@ export function App({
   const activeRef = useRef(active);
   activeRef.current = active;
   const [root, setRoot] = useState(""),
+    [dedicatedSiteRoot, setDedicatedSiteRoot] = useState(false),
     [view, setView] = useState<View>("today"),
     [helpTopic, setHelpTopic] = useState(""),
     [allRows, setRows] = useState<Row[]>([]);
-  // In a site's tab, the site's people are all there is.
+  // In a dedicated per-domain workspace (<DataDir>/sites/<host>/outreach), every row already
+  // belongs to this domain; only filter by projects when viewing a shared legacy workspace.
   const siteKey = site ? site.projects.join("\n") : "";
   const rows = useMemo(
-    () => (site ? allRows.filter((r) => site.projects.includes(projectOf(r))) : allRows),
+    () => (site && !dedicatedSiteRoot ? allRows.filter((r) => site.projects.includes(projectOf(r))) : allRows),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [allRows, siteKey],
+    [allRows, siteKey, dedicatedSiteRoot],
   );
   const [selected, setSelected] = useState(""),
     [detail, setDetail] = useState<V | null>(null),
@@ -172,7 +176,7 @@ export function App({
   };
   const fail = useCallback((message: string) => setError(message), []);
   const call = useCallback(<T,>(action: string, args: V = {}) => invoke<T>("app_call", { root, action, args }), [root]);
-  // A task for the Agent (the person's Claude Code): its first message, copied to paste there.
+  // A task for the Agent: dispatch directly to the right-hand CLI Agent (and copy as backup).
   const askAgent = (task: AgentTask["task"], extra: Partial<AgentTask> = {}) =>
     void work(t("Preparing the task…"), async () => {
       await saveEditors();
@@ -186,8 +190,13 @@ export function App({
         lang,
         ...scopeArgs(agentScope),
       });
-      await copyText(prompt);
-      setNotice(t("The task is copied: paste it into Claude Code (connected in Settings → Claude Code)."));
+      window.dispatchEvent(
+        new CustomEvent("sitemoment:agent-ask", {
+          detail: { prompt, autoSend: true, preferCli: true },
+        }),
+      );
+      await copyText(prompt).catch(() => {});
+      setNotice("已派发到右侧本地 CLI Agent（同时已复制到剪贴板）。");
     });
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
   const followupDays = config.followupDays || 7;
@@ -285,31 +294,68 @@ export function App({
       setView("table");
     }
   }, [root]);
+  const [bootstrapped, setBootstrapped] = useState(false);
   useEffect(() => {
     void call<V>("bootstrap")
-      .then(async (data) => {
+      .then((data) => {
         setConfig(data.config);
         setAgents(data.agents);
         setTemplates(data.templates || []);
-        // The last workspace, or the default one (created on first launch), so nobody has to
-        // pick a folder before starting. A workspace open in another window is not replaced.
-        let info: V | null = null;
-        if (data.lastWorkspace) {
-          try {
-            info = await invoke<V>("workspace_open", { path: data.lastWorkspace, create: false });
-          } catch (e) {
-            if (String(e).includes("already open")) throw e;
-          }
-        }
-        // When even the default workspace can't open, say why rather than only offering a choice.
-        info ??= await invoke<V>("workspace_open_default").catch((e) => {
-          fail(String(e));
-          return null;
-        });
-        if (info) setRoot(info.root);
+        setBootstrapped(true);
       })
       .catch((e) => fail(String(e)));
   }, []);
+  // Switch outreach workspace cleanly whenever the active domain changes:
+  // each site opens its own isolated directory (<DataDir>/sites/<host>/outreach),
+  // while 全部站点 (site === null) opens the global workspace.
+  const siteHost = site?.host ?? "";
+  useEffect(() => {
+    if (!bootstrapped) return;
+    let alive = true;
+    void (async () => {
+      try {
+        await saveEditors().catch(() => {});
+        const info = siteHost
+          ? await invoke<V>("workspace_open_site", { host: siteHost, projects: site?.projects ?? [siteHost] })
+          : await invoke<V>("workspace_open_default");
+        if (!alive || !info?.root) return;
+        setDedicatedSiteRoot(Boolean(siteHost));
+        setSelected("");
+        setDetail(null);
+        setDraft(null);
+        setRoot(info.root);
+        onRootChange?.(info.root);
+      } catch (e) {
+        if (alive) fail(String(e));
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bootstrapped, siteHost, siteKey]);
+  // Auto-select this domain's default SMTP sender account (explicit site setting > matching @domain > first available).
+  const siteDefaultSmtp = site?.defaultSmtp ?? "";
+  useEffect(() => {
+    const list: V[] = Array.isArray(accounts?.smtp) ? accounts.smtp : [];
+    if (!list.length) return;
+    if (siteDefaultSmtp && list.some((a) => a.id === siteDefaultSmtp)) {
+      setSmtp(siteDefaultSmtp);
+      return;
+    }
+    if (siteHost) {
+      const needle = `@${siteHost.toLowerCase()}`;
+      const matched = list.find((a) => {
+        const from = String(a.settings?.from || a.settings?.from_address || a.settings?.username || "").toLowerCase();
+        return from.includes(needle);
+      });
+      if (matched) {
+        setSmtp(matched.id);
+        return;
+      }
+    }
+    setSmtp((cur) => (cur && list.some((a) => a.id === cur) ? cur : list[0].id));
+  }, [accounts?.smtp, siteDefaultSmtp, siteHost]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     let disposed = false;

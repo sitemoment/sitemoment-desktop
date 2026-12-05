@@ -134,21 +134,30 @@ func newOutreach(data, version string, st *store.Store, keychain secret.Store, e
 	ctx, cancel := context.WithCancel(context.Background())
 	o := &outreach{core: core, kits: kits, cancel: cancel, store: st, ctx: ctx, available: unavailable == ""}
 	if o.available {
-		// 外联's one workspace lives in SiteMoment's data folder (before StartMCP, which lets
-		// the person's own Claude Code reach it).
+		// Global/legacy workspace (also serves 全部站点 and holds shared SMTP user_id),
+		// while each site gets its own physically isolated outreach workspace under
+		// <data>/sites/<host>/outreach.
 		core.Managed = filepath.Join(dir, "workspace")
+		core.SitesRoot = filepath.Join(data, "sites")
+		core.MailRoot = core.Managed
 		go core.Scheduler(ctx)
 		if err := core.StartMCP(ctx); err != nil {
 			log.Printf("outreach: the Agent's MCP bridge: %v", err)
 		}
-		// A workspace that opens (the last one now, or one the page opens) gets every site's users.
-		core.Opened = func(string) {
+		// Sync each site's product users into that site's own domain workspace once opened.
+		core.Opened = func(openedRoot string) {
 			sites, err := st.Sites(ctx)
 			if err != nil {
 				return
 			}
 			for _, site := range sites {
-				o.syncSite(site)
+				dir := core.SiteWorkspaceDir(site.Host)
+				if resolved, rerr := filepath.EvalSymlinks(dir); rerr == nil {
+					dir = resolved
+				}
+				if filepath.Clean(openedRoot) == filepath.Clean(dir) {
+					o.syncSite(site)
+				}
 			}
 		}
 		// The OutreachDex app's workspace is copied in the first time (its old folder stays as a
@@ -202,7 +211,7 @@ func (o *outreach) syncSite(site store.Site) {
 		return
 	}
 	src := outreachservice.SiteSource{Base: outreachservice.SiteBase(site.ID), Host: site.Host}
-	if err := o.core.SyncSite(o.ctx, src); err != nil && o.ctx.Err() == nil {
+	if err := o.core.SyncSiteWorkspace(o.ctx, site.Host, nil, src); err != nil && o.ctx.Err() == nil {
 		log.Printf("outreach: sync %s: %v", site.Host, err)
 	}
 }

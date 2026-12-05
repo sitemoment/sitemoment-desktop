@@ -2,7 +2,8 @@ import type { Overview, PortfolioEnd, PortfolioRow, PortfolioSource, Site } from
 
 /** The 全部站点 table's sortable columns. */
 export type PortfolioKey =
-  | "host" | "clicks" | "impressions" | "sessions" | "bingClicks" | "health" | "newUsers" | "activeUsers" | "errors" | "rate5xx";
+  | "host" | "clicks" | "impressions" | "sessions" | "avgEngagementSeconds" | "engagementRate"
+  | "bingClicks" | "health" | "newUsers" | "activeUsers" | "errors" | "rate5xx";
 export interface PortfolioSort { key: PortfolioKey; desc: boolean }
 
 /** Columns whose numbers add up across sites. Rates, scores and distinct
@@ -23,7 +24,7 @@ export function sortRows(rows: PortfolioRow[], sort: PortfolioSort): PortfolioRo
   const byHost = (a: PortfolioRow, b: PortfolioRow) => a.host.localeCompare(b.host);
   return [...rows].sort((a, b) => {
     if (sort.key === "host") return sort.desc ? byHost(b, a) : byHost(a, b);
-    const x = a[sort.key], y = b[sort.key];
+    const x = a[sort.key] ?? null, y = b[sort.key] ?? null;
     if (x === null && y === null) return byHost(a, b);
     if (x === null) return 1;
     if (y === null) return -1;
@@ -36,7 +37,8 @@ const shortSource: Record<PortfolioSource["source"], string> = { gsc: "GSC", ga:
 
 /** The source each number column comes from. */
 export const columnSource: Record<Exclude<PortfolioKey, "host" | "health">, PortfolioSource["source"]> = {
-  clicks: "gsc", impressions: "gsc", sessions: "ga", bingClicks: "bing", newUsers: "mxdp", activeUsers: "mxdp", errors: "mxdp", rate5xx: "mxdp",
+  clicks: "gsc", impressions: "gsc", sessions: "ga", avgEngagementSeconds: "ga", engagementRate: "ga",
+  bingClicks: "bing", newUsers: "mxdp", activeUsers: "mxdp", errors: "mxdp", rate5xx: "mxdp",
 };
 type TotalKey = AdditiveKey | "prevClicks" | "prevImpressions";
 const totalSource: Record<TotalKey, PortfolioSource["source"]> = { ...columnSource, prevClicks: "gsc", prevImpressions: "gsc" };

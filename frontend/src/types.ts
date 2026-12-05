@@ -7,7 +7,10 @@ export interface Site {
   id: number; host: string; name: string; googleAccount: string; gscProperty: string;
   gaAccount: string; gaProperty: string; bingAccount: string; bingSite: string;
   /** MXDP API base (".../mxdp/v1"), "" when the site has no product data source. */
-  mxdpBase: string; createdAt: number;
+  mxdpBase: string;
+  cfAccount?: string; cfZoneId?: string; cfZoneName?: string;
+  repoPath?: string;
+  createdAt: number;
 }
 export interface Connection { kind: string; account: string; createdAt: number }
 export interface Property { siteUrl: string; permissionLevel: string }
@@ -16,12 +19,12 @@ export interface BingSite { url: string; verified: boolean }
 export interface Totals { clicks: number; impressions: number; ctr: number; position: number }
 export interface DayPoint { day: string; clicks: number; impressions: number }
 export interface QueryStat { query: string; clicks: number; impressions: number; position: number; prevPosition: number | null }
-/** A GA4, Bing or product data KPI. unit "pct" is a 0–1 ratio; lowerBetter
+/** A GA4, Bing or product data KPI. unit "pct" is a 0–1 ratio, "sec" is seconds; lowerBetter
  * marks errors and 5xx (a drop is good); noPrevious: nothing to compare with. */
-export type TileMetric = "sessions" | "bingClicks" | "newUsers" | "activeUsers" | "errors" | "rate5xx";
+export type TileMetric = "sessions" | "avgEngagementSeconds" | "bingClicks" | "newUsers" | "activeUsers" | "errors" | "rate5xx";
 export interface Tile {
   source: "ga" | "bing" | "mxdp"; metric: TileMetric; label: string; from: string; to: string; current: number; previous: number; daily: number[];
-  unit?: "pct"; lowerBetter?: boolean; noPrevious?: boolean;
+  unit?: "pct" | "sec"; lowerBetter?: boolean; noPrevious?: boolean;
 }
 export interface Overview {
   site: Site; synced: boolean; days: number; from: string; to: string; prevFrom: string; prevTo: string;
@@ -39,7 +42,7 @@ export interface PortfolioEnd { source: SourceProgress["source"]; label: string;
 export interface PortfolioRow {
   siteId: number; host: string;
   clicks: number | null; prevClicks: number | null; impressions: number | null; prevImpressions: number | null;
-  sessions: number | null; bingClicks: number | null; health: number | null;
+  sessions: number | null; avgEngagementSeconds?: number | null; engagementRate?: number | null; bingClicks: number | null; health: number | null;
   newUsers: number | null; activeUsers: number | null; errors: number | null; rate5xx: number | null;
   sources: PortfolioSource[];
 }
@@ -61,7 +64,7 @@ export interface SourceProgress {
 export interface SiteProgress { siteId: number; host: string; sources: SourceProgress[] | null }
 export interface Info { version: string; dataDir: string; dbBytes: number }
 export type KeywordKind = "target" | "found" | "scene";
-export interface Metric { value: number | null; source: "" | "bing" | "sitemoment"; at: number }
+export interface Metric { value: number | null; source: "" | "bing" | "sitemoment" | "webcafe"; at: number }
 export interface Keyword {
   id: number; siteId: number; keyword: string; kind: KeywordKind; volume: Metric; kd: Metric; cpc: Metric;
   notes: string; createdAt: number; clicks: number; impressions: number; position: number | null;
@@ -204,12 +207,54 @@ export interface DayValue { day: string; value: number }
 /** GA4 users are sums of daily counts throughout the traffic page. */
 export interface TrafficTotals {
   sessions: number; users: number; engagedSessions: number; engagementRate: number; keyEvents: number;
+  bounceRate?: number; engagementSeconds?: number; avgEngagementSeconds?: number; pageViews?: number; viewsPerSession?: number;
 }
 export interface TrafficRow extends TrafficTotals { key: string; prevSessions: number; share: number }
 export interface TrafficSummary {
   siteId: number; property: string; window: ProductWindow; newestDay: string;
   current: TrafficTotals; previous: TrafficTotals; daily: DayValue[]; prevDaily: DayValue[];
+  engagementDaily?: DayValue[]; prevEngagementDaily?: DayValue[];
+  rateDaily?: DayValue[]; prevRateDaily?: DayValue[];
+  viewsDaily?: DayValue[]; prevViewsDaily?: DayValue[];
   landing: TrafficRow[]; channels: TrafficRow[];
+}
+
+export interface GrowthQueryItem {
+  query: string; clicks: number; prevClicks: number; impressions: number; ctr: number;
+  expectedCtr: number; position: number; prevPosition: number | null; estGainClicks: number;
+}
+export interface GrowthPageItem {
+  page: string; title: string; clicks: number; prevClicks: number; impressions: number;
+  ctr: number; expectedCtr: number; position: number; estGainClicks: number;
+}
+export interface LowDwellItem {
+  path: string; title: string; sessions: number; prevSessions: number;
+  avgEngagementSeconds: number; engagementRate: number; bounceRate: number;
+  viewsPerSession: number; keyEvents: number;
+}
+export interface GrowthAction {
+  siteId: number; host: string;
+  kind: "decay" | "low_ctr" | "striking" | "low_dwell" | "health";
+  priority: "high" | "medium";
+  title: string; detail: string; target: string;
+  impactScore: number; estGain: number;
+  page: "search" | "traffic" | "keywords" | "health";
+  agentPrompt: string;
+}
+export interface SiteGrowth {
+  siteId: number; host: string; days: number;
+  gscWindow: ProductWindow; gaWindow: ProductWindow;
+  striking: GrowthQueryItem[]; lowCtrQueries: GrowthQueryItem[]; lowCtrPages: GrowthPageItem[];
+  decliningQueries: GrowthQueryItem[]; decliningPages: GrowthPageItem[];
+  lowDwellLandings: LowDwellItem[]; actions: GrowthAction[];
+}
+export interface TaskConditionInput {
+  kind: "keyword_position" | "url_status" | "page_indexed" | "metric";
+  keyword?: string; url?: string;
+  metric?: "clicks" | "impressions" | "ctr" | "position";
+  scope?: "site" | "page" | "query";
+  op?: "lt" | "lte" | "gt" | "gte";
+  value?: number; window?: number; status?: number;
 }
 export type SearchSource = "google" | "bing";
 export interface PageStat { page: string; clicks: number; impressions: number; ctr: number; position: number; prevClicks: number }
@@ -251,3 +296,223 @@ export interface AIStat {
   avgMs: number; p95Ms: number; maxMs: number; promptTokens: number; completionTokens: number; images: number;
 }
 export interface ProductAI { window: ProductWindow; routes: AIStat[] }
+
+export interface PSIOpportunity { id: string; title: string; savingsMs: number; displayValue: string }
+export interface PSIReport {
+  id: number; siteId: number; url: string; strategy: string; checkedAt: number;
+  perfScore: number; seoScore: number;
+  lcpMs: number; inpMs: number; cls: number; fcpMs: number; ttfbMs: number;
+  cruxLcpMs: number; cruxInpMs: number; cruxCls: number; cruxCategory: string;
+  opportunities: PSIOpportunity[]; error: string;
+}
+export interface PSISummary { siteId: number; strategy: string; reports: PSIReport[] }
+export interface CFZone { id: string; name: string; status: string }
+export interface CFCountryStat { country: string; requests: number; threats: number }
+export interface CFDailyRow {
+  siteId: number; day: string; requests: number; cachedRequests: number;
+  bytes: number; cachedBytes: number; pageViews: number; uniques: number; threats: number;
+  status2xx: number; status3xx: number; status4xx: number; status5xx: number;
+  countries: CFCountryStat[];
+}
+export interface CFTotals {
+  requests: number; cachedRequests: number; cacheHitRate: number;
+  bytes: number; cachedBytes: number; cachedBytesRate?: number;
+  pageViews: number; uniques: number; threats: number;
+  status2xx: number; status3xx: number; status4xx: number; status5xx: number;
+  rate4xx?: number; rate5xx: number;
+}
+export interface CFSummary {
+  siteId: number; zoneId: string; zoneName: string; days: number; from: string; to: string;
+  current: CFTotals; previous: CFTotals; daily: CFDailyRow[]; prevDaily?: CFDailyRow[]; countries: CFCountryStat[];
+}
+export interface URLInspection {
+  siteId: number; host: string; repoPath: string; url: string; path: string; days: number;
+  gscClicks: number; gscImpressions: number; gscCtr: number; gscPosition: number;
+  gaSessions: number; gaDwellSec: number; gaEngRate: number; gaBounceRate: number; gaKeyEvents: number;
+  psi: PSIReport | null;
+  crawl: (PageRow & { description?: string; internalLinks?: number }) | null;
+  issues: string[];
+}
+export interface FlywheelDispatch {
+  actionKey: string; siteId: number; kind: string; title: string;
+  dispatchedAt: number; baselineMetric: number; status: "dispatched" | "verified";
+}
+export type CLIPermissionMode = "yolo" | "auto" | "manual";
+export interface CLIAgentUserConfig {
+  enabled?: boolean;
+  commandOverride: string;
+  extraArgs: string;
+}
+export interface CLIAgentSettings {
+  defaultAgent: string;
+  permissionMode: CLIPermissionMode;
+  injectContext?: boolean;
+  autoInjectMcp: boolean;
+  statusDetection: boolean;
+  agents: Record<string, CLIAgentUserConfig>;
+}
+export interface DetectedCLIAgent {
+  id: string;
+  name: string;
+  detectCmd: string;
+  description: string;
+  installed: boolean;
+  binaryPath: string;
+  enabled: boolean;
+  isDefault: boolean;
+  commandOverride: string;
+  extraArgs: string;
+  previewCommand: string;
+  yoloArgs: string;
+  autoArgs: string;
+  supportsAutoMcp: boolean;
+  promptMode: string;
+}
+export type CLISessionStatus = "working" | "waiting" | "exited";
+export interface CLISessionInfo {
+  id: string;
+  siteId: number;
+  agent: string;
+  agentName: string;
+  title: string;
+  cwd: string;
+  command: string;
+  status: CLISessionStatus;
+  exitCode: number;
+  error?: string;
+  createdAt: number;
+  updatedAt: number;
+  cols: number;
+  rows: number;
+}
+export interface CLIAgentState {
+  settings: CLIAgentSettings;
+  agents: DetectedCLIAgent[];
+  defaultResolved: string;
+  sessions: CLISessionInfo[];
+  smCliPath?: string;
+}
+export interface CLIDataEvent {
+  sessionId: string;
+  dataB64: string;
+  seq: number;
+}
+export interface CLIBufferSnapshot {
+  session: CLISessionInfo;
+  dataB64: string;
+  seq: number;
+}
+export interface StartCLIAgentRequest {
+  siteId: number;
+  agent: string;
+  cwd?: string;
+  title?: string;
+  initialPrompt?: string;
+  cols?: number;
+  rows?: number;
+}
+export interface SEOAPIStatus {
+  signedIn: boolean;
+  plan: string;
+  creditsUsed: number;
+  creditsLimit: number;
+  creditsMonth: string;
+  tools: { name: string; label: string; maxCredits: number; enabled: boolean }[];
+}
+export type SEOAPIBalance = SEOAPIStatus;
+export type BacklinkStatus = "todo" | "submitted" | "live" | "skipped";
+export interface BacklinkEntry {
+  id: string;
+  rank: number;
+  name: string;
+  domain: string;
+  dr: number;
+  tier: number;
+  linkType: string;
+  cost: string;
+  category: string;
+  submitUrl: string;
+  tip: string;
+  custom: boolean;
+  status: BacklinkStatus;
+  listingUrl: string;
+  submittedAt: number;
+  updatedAt: number;
+  notes: string;
+  checkHttp: number;
+  checkFound: boolean;
+  checkRel: string;
+  checkAnchor: string;
+  checkError: string;
+  checkedAt: number;
+}
+export interface SubmissionKit {
+  productName: string;
+  siteUrl: string;
+  tagline: string;
+  shortDescription: string;
+  longDescription: string;
+  categories: string;
+  contactEmail: string;
+  pricing: string;
+  logoUrl: string;
+}
+export interface BacklinkSummary {
+  total: number;
+  builtinTotal: number;
+  todo: number;
+  submitted: number;
+  live: number;
+  skipped: number;
+  verifiedLive: number;
+  verifiedFollow: number;
+}
+export interface SiteBacklinks {
+  siteId: number;
+  host: string;
+  kit: SubmissionKit;
+  items: BacklinkEntry[];
+  summary: BacklinkSummary;
+}
+export interface SkillView {
+  id: string;
+  name: string;
+  category: string;
+  summary: string;
+  tags: string[];
+  enabled: boolean;
+  hasAuditor: boolean;
+  skillMd: string;
+  specMd: string;
+  installedClaude: boolean;
+  installedCodex: boolean;
+  installedAntigravity: boolean;
+  installedRepo: boolean;
+  repoPath: string;
+  scriptPath: string;
+}
+export interface SEOAuditFinding {
+  severity: "FAIL" | "WARN" | "PASS";
+  category: string;
+  scope: string;
+  code: string;
+  message: string;
+}
+export interface SEOAuditPageSummary {
+  path: string;
+  status: number;
+  title: string;
+  h1Count: number;
+  internalLinks: number;
+  jsScripts: number;
+  jsonLdTypes: string[];
+}
+export interface SEOAuditReport {
+  target: string;
+  baseUrl: string;
+  mode: string;
+  pagesAudited: number;
+  counts: { fail: number; warn: number; pass: number };
+  pages: SEOAuditPageSummary[];
+  findings: SEOAuditFinding[];
+}

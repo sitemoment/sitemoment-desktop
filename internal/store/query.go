@@ -39,11 +39,17 @@ type GSCStat struct {
 
 // GAStat is one GA4 row (users are added up per day).
 type GAStat struct {
-	Key             string  `json:"key"`
-	Sessions        float64 `json:"sessions"`
-	Users           float64 `json:"users"`
-	EngagedSessions float64 `json:"engagedSessions"`
-	KeyEvents       float64 `json:"keyEvents"`
+	Key                  string  `json:"key"`
+	Sessions             float64 `json:"sessions"`
+	Users                float64 `json:"users"`
+	EngagedSessions      float64 `json:"engagedSessions"`
+	KeyEvents            float64 `json:"keyEvents"`
+	EngagementSeconds    float64 `json:"engagementSeconds"`
+	AvgEngagementSeconds float64 `json:"avgEngagementSeconds"`
+	EngagementRate       float64 `json:"engagementRate"`
+	BounceRate           float64 `json:"bounceRate"`
+	PageViews            float64 `json:"pageViews"`
+	ViewsPerSession      float64 `json:"viewsPerSession"`
 }
 
 // BingStatRow is one Bing row; Position is 0 for daily traffic (Bing does
@@ -144,11 +150,14 @@ func (s *Store) GAQuery(ctx context.Context, q FactQuery) ([]GAStat, error) {
 	}
 	tail, extra, err := factSQL(q, key, map[string]string{
 		"sessions": "se", "users": "u", "engagedSessions": "e", "keyEvents": "ke",
+		"engagementSeconds": "es", "avgEngagementSeconds": "COALESCE(es / NULLIF(se, 0), 0)",
+		"engagementRate": "COALESCE(e / NULLIF(se, 0), 0)", "bounceRate": "COALESCE(1.0 - (e / NULLIF(se, 0)), 0)",
+		"pageViews": "pv",
 	}, "sessions")
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT "+key+" AS k, SUM(sessions) AS se, SUM(users) AS u, SUM(engaged_sessions) AS e, SUM(key_events) AS ke "+
+	rows, err := s.db.QueryContext(ctx, "SELECT "+key+" AS k, SUM(sessions) AS se, SUM(users) AS u, SUM(engaged_sessions) AS e, SUM(key_events) AS ke, SUM(engagement_seconds) AS es, SUM(page_views) AS pv "+
 		"FROM ga_facts WHERE site_id = ? AND slice = ? AND day BETWEEN ? AND ?"+tail,
 		append([]any{q.SiteID, q.Dim, q.From, q.To}, extra...)...)
 	if err != nil {
@@ -158,8 +167,14 @@ func (s *Store) GAQuery(ctx context.Context, q FactQuery) ([]GAStat, error) {
 	out := []GAStat{}
 	for rows.Next() {
 		var r GAStat
-		if err := rows.Scan(&r.Key, &r.Sessions, &r.Users, &r.EngagedSessions, &r.KeyEvents); err != nil {
+		if err := rows.Scan(&r.Key, &r.Sessions, &r.Users, &r.EngagedSessions, &r.KeyEvents, &r.EngagementSeconds, &r.PageViews); err != nil {
 			return nil, err
+		}
+		if r.Sessions > 0 {
+			r.EngagementRate = r.EngagedSessions / r.Sessions
+			r.BounceRate = max(0, min(1, 1-r.EngagementRate))
+			r.AvgEngagementSeconds = r.EngagementSeconds / r.Sessions
+			r.ViewsPerSession = r.PageViews / r.Sessions
 		}
 		out = append(out, r)
 	}

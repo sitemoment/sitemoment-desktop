@@ -1,5 +1,6 @@
 import { useQueryState } from "../query-state";
 import { useEffect, useState } from "react";
+import { askAgent } from "../agent/ask";
 import { api, errText } from "../api";
 import { fmtDate, fmtDateTime, fmtInt, healthIcon, healthState } from "../format";
 import { useHealth } from "../health";
@@ -7,18 +8,23 @@ import type { HealthView, Issue, PageFilter, PageList, Site } from "../types";
 
 const filters: [PageFilter, string][] = [["all", "全部"], ["error", "报错"], ["noindex", "noindex"], ["redirect", "跳转"], ["not_indexed", "未收录"]];
 
-function IssueRow({ is }: { is: Issue }) {
+function IssueRow({ is, siteId, host }: { is: Issue; siteId: number; host: string }) {
   const [open, setOpen] = useQueryState(`issue:${is.crawlId}:${is.code}`, false);
   return (
     <li>
       <span className={"pri pri-" + is.severity}>{is.severity.toUpperCase()}</span>
-      <span className="hl-main">
+      <span className="hl-main grow">
         <button className="link" onClick={() => setOpen(!open)}>
           <b>{is.title}（{is.count}）</b>{is.new && <span className="chg new">新</span>} {is.urls.length > 0 && (open ? "▾" : "▸")}
         </button>
         <small>{is.detail}</small>
         {open && <ul className="url-list">{is.urls.map((u) => <li key={u} className="mono">{u}</li>)}</ul>}
       </span>
+      <button className="btn btn-xs" onClick={() => askAgent({
+        siteId,
+        prompt: `站点 ${host} 的体检发现 ${is.severity.toUpperCase()} 问题「${is.title}」（共 ${is.count} 处）：${is.detail}${is.urls.length ? `。示例网址：${is.urls.slice(0, 5).join("、")}` : ""}。请深入排查根因，给出逐条修复方案并创建验收任务。`,
+        autoSend: true,
+      })}>修复方案</button>
     </li>
   );
 }
@@ -92,7 +98,7 @@ export function HealthPage({ site, openId, openRevision }: { site: Site; openId?
               {s.inspectNote && `（${s.inspectNote}）`}
             </p>
             <ul className="health-list">
-              {detail!.issues.map((is) => <IssueRow key={is.code} is={is} />)}
+              {detail!.issues.map((is) => <IssueRow key={is.code} is={is} siteId={site.id} host={site.host} />)}
               {detail!.issues.length === 0 && <li><span className="st-good">● 没有发现问题</span></li>}
             </ul>
           </section>

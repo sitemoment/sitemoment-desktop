@@ -22,7 +22,7 @@ type Reporter interface {
 }
 
 // Metrics are fetched for every slice, in this order.
-var Metrics = []string{"sessions", "totalUsers", "engagedSessions", "keyEvents"}
+var Metrics = []string{"sessions", "totalUsers", "engagedSessions", "keyEvents", "userEngagementDuration", "screenPageViews"}
 
 // Slice is one dimension set kept locally; the first dimension is date.
 type Slice struct {
@@ -257,7 +257,7 @@ func (s *Syncer) runSpans(ctx context.Context, site store.Site, token string, sl
 func toRows(sl Slice, rows []google.GARow) []store.GARow {
 	out := make([]store.GARow, 0, len(rows))
 	for _, r := range rows {
-		if len(r.Dims) != len(sl.Dimensions) || len(r.Metrics) != len(Metrics) {
+		if len(r.Dims) != len(sl.Dimensions) || (len(r.Metrics) != len(Metrics) && len(r.Metrics) != 4) {
 			continue
 		}
 		day, err := time.Parse("20060102", r.Dims[0])
@@ -265,6 +265,10 @@ func toRows(sl Slice, rows []google.GARow) []store.GARow {
 			continue
 		}
 		row := store.GARow{Day: day.Format(store.DayLayout), Sessions: r.Metrics[0], Users: r.Metrics[1], EngagedSessions: r.Metrics[2], KeyEvents: r.Metrics[3]}
+		if len(r.Metrics) >= 6 {
+			row.EngagementSeconds = r.Metrics[4]
+			row.PageViews = r.Metrics[5]
+		}
 		if len(r.Dims) > 1 {
 			row.Dim = r.Dims[1]
 		}

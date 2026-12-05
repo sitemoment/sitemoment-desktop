@@ -73,7 +73,7 @@ func TestEveryLocalToolTakesSite(t *testing.T) {
 	env := siteEnv(t, &Deps{Tasks: svcTasksStub{}})
 	otherSite(t, env.Store)
 	tools := append(append(localTools(), opsTools()...), productTools()...)
-	if len(tools) != 13 {
+	if len(tools) != 17 {
 		t.Fatalf("%d local tools", len(tools))
 	}
 	for _, tool := range tools {

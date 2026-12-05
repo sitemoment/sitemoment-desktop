@@ -55,7 +55,7 @@ func TestReader(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, err := r.Manifest(ctx)
-	if err != nil || m.Source.ID != "shop-example" || m.Source.Name != "Shop" || !m.Can("events") || len(m.Attributes) != 1 || len(m.EventTypes) != 2 {
+	if err != nil || m.Source.ID != "shop-example" || m.Source.Name != "Shop" || !m.Can("events") || len(m.Attributes) != 3 || len(m.EventTypes) != 2 {
 		t.Fatalf("manifest %+v, %v", m, err)
 	}
 	if err := m.Validate(); err != nil {

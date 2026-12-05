@@ -8,12 +8,13 @@ import { UpdatePanel } from "../components/UpdatePanel";
 import { NotifyPanel } from "../components/NotifyPanel";
 import { PrivacyPanel } from "../components/PrivacyPanel";
 import { DevbridgePanel } from "../components/DevbridgePanel";
+import { CLIAgentsSettings } from "../components/CLIAgentsSettings";
 import { NetworkPanel } from "../components/NetworkPanel";
 import { SyncPanel } from "../components/SyncPanel";
 import { GoogleAuthLink } from "../components/GoogleAuthLink";
 import { useSiteDeletion } from "../components/SiteDeletion";
 import { sourceNote } from "../site-sources";
-import type { Account, Connection, Info, Site } from "../types";
+import type { Account, Connection, Info, SEOAPIStatus, Site } from "../types";
 
 export const settingCategories = [
   "账号",
@@ -21,6 +22,7 @@ export const settingCategories = [
   "外联",
   "邮箱",
   "站点",
+  "CLI Agent",
   "AI 模型",
   "AI 编程助手",
   "同步",
@@ -75,6 +77,9 @@ export function GlobalSettings(props: {
   const locked = useRef(false);
   const [bingKeys, setBingKeys] = useState<Connection[] | null>(null);
   const [bingKey, setBingKey] = useState("");
+  const [cfKeys, setCfKeys] = useState<Connection[] | null>(null);
+  const [cfToken, setCfToken] = useState("");
+  const [seoCfg, setSeoCfg] = useState<SEOAPIStatus | null>(null);
   // Connect can block up to 5 minutes if the user abandons the browser; keep
   // the cancellable promise around so the button can cancel it (see
   // App.tsx's login and SourceBinding for the same pattern).
@@ -84,7 +89,16 @@ export function GlobalSettings(props: {
     api.connections().then(setConns, (e) => setErr(errText(e)));
     api.googleConfigured().then(setConfigured, (e) => setErr(errText(e)));
     api.bingKeys().then(setBingKeys, (e) => setErr(errText(e)));
+    api.cfKeys?.().then(setCfKeys).catch(() => {});
+
   }, []);
+
+  useEffect(() => {
+    let live = true;
+    if (!account?.signedIn) { setSeoCfg(null); return; }
+    api.seoAPIStatus?.().then((st) => { if (live) setSeoCfg(st); }, (e) => { if (live) setErr(errText(e)); });
+    return () => { live = false; };
+  }, [account?.signedIn, account?.creditsUsed]);
 
   const guard = (fn: () => Promise<void>) => async () => {
     if (locked.current) return;
@@ -183,6 +197,7 @@ export function GlobalSettings(props: {
       },
     });
 
+  const seoSignedIn = seoCfg?.signedIn ?? account?.signedIn ?? false;
   return (
     <div
       className="global-settings"
@@ -265,6 +280,7 @@ export function GlobalSettings(props: {
               )}
             </section>
           )}
+          {category === "CLI Agent" && <CLIAgentsSettings onChanged={props.onModelChanged} />}
           {category === "AI 模型" && <ModelSettingsPanel account={account} onChanged={props.onModelChanged} />}
           {category === "数据源账号" && (
             <>
@@ -385,6 +401,66 @@ export function GlobalSettings(props: {
                         {s.host}：需要重新添加 Bing key，本地数据保留，后续同步已停止。
                       </p>
                     ))}
+              </section>
+              <section className="panel">
+                <h2>Cloudflare（Free 兼容）</h2>
+                <p>
+                  在 Cloudflare 控制台创建一个只读 API Token（权限：<b>Zone → Zone: Read</b> 与 <b>Zone → Analytics: Read</b>），粘贴到这里。Token 只保存在系统钥匙串，添加后到各站点的「站点设置」里绑定对应域名。
+                </p>
+                {cfKeys?.map((k) => (
+                  <div className="row" key={k.account}>
+                    <span className="mono">{k.account}</span>
+                    <span>{usage(sites.filter((s) => s.cfZoneId && s.cfAccount === k.account))}</span>
+                    <button
+                      className="btn"
+                      disabled={busy}
+                      onClick={guard(async () => {
+                        await api.removeCFKey(k.account);
+                        setCfKeys(await api.cfKeys());
+                      })}
+                    >
+                      删除
+                    </button>
+                  </div>
+                ))}
+                <div className="row">
+                  <input
+                    className="input"
+                    type="password"
+                    placeholder="Cloudflare API Token（只读）"
+                    value={cfToken}
+                    onChange={(e) => setCfToken(e.target.value)}
+                  />
+                  <button
+                    className="btn"
+                    disabled={busy || !cfToken.trim()}
+                    onClick={guard(async () => {
+                      await api.addCFKey(cfToken.trim());
+                      setCfToken("");
+                      setCfKeys(await api.cfKeys());
+                    })}
+                  >
+                    {busy ? "验证中…" : "添加"}
+                  </button>
+                </div>
+              </section>
+              <section className="panel">
+                <h2>SEO 数据（SiteMoment 中转）</h2>
+                <div className="row">
+                  <span className={`badge ${seoSignedIn ? "badge-good" : "badge-warn"}`}>{seoSignedIn ? "已登录 SiteMoment" : "登录 SiteMoment 后可用"}</span>
+                  <button className="btn" onClick={() => setCategory("账号")}>SiteMoment 账号</button>
+                  {!seoSignedIn && <button className="btn primary" onClick={props.onLogin}>登录 SiteMoment</button>}
+                  {seoSignedIn && <button className="btn" disabled={busy} onClick={guard(async () => setSeoCfg(await api.seoAPIBalance()))}>刷新额度</button>}
+                </div>
+                {seoSignedIn && <p className="mono">
+                  {seoCfg?.plan || account?.plan} · {seoCfg?.creditsMonth || account?.creditsMonth} 本月已用 {seoCfg?.creditsUsed ?? account?.creditsUsed} / {seoCfg?.creditsLimit ?? account?.creditsLimit} 积分
+                </p>}
+                <p>查词、难度、竞品、趋势和搜索结果通过 SiteMoment 账号中转，按实际使用扣积分，命中缓存免费。</p>
+                {seoCfg?.tools.map((tool) => <div className="row" key={tool.name}>
+                  <span>{tool.label || tool.name}</span><span className="badge">最多 {tool.maxCredits} 积分 / 次</span>
+                </div>)}
+                <div className="row"><span>PageSpeed Insights / CrUX</span><span className="badge badge-good">免费 · 0 积分</span></div>
+                <p className="src-note">Google / Bing / Cloudflare 仍在上方通过本机授权连接。Google 搜索联想也免费，无需登录。</p>
               </section>
             </>
           )}

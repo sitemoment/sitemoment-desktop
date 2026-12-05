@@ -1,6 +1,6 @@
 import { useQueryState } from "../query-state";
 import { useEffect, useRef, useState } from "react";
-import { api, errText, onEvent } from "../api";
+import { api, copyText, errText, onEvent } from "../api";
 import { BindingRequired, useTabActive } from "../navigation";
 import { ClicksChart } from "../components/ClicksChart";
 import { Spark, TileKpi } from "../components/KpiRow";
@@ -25,12 +25,23 @@ const keepSamePeriod = <T extends Windowed>(days: number) => (cur: T | null) => 
 const staleClass = (d: Windowed | null, days: number) => (otherPeriod(d?.window.days, days) ? " stale" : "");
 
 /** 产品: the site's product data (MXDP) — users and events, errors, requests, AI calls. */
-export function ProductPage({ site, status, paused }: { site: Site; status?: SyncStatus; paused?: boolean }) {
+export function ProductPage({ site, status, paused, onOpenOutreach }: { site: Site; status?: SyncStatus; paused?: boolean; onOpenOutreach?: () => void }) {
   const active = useTabActive();
   const [days, setDays] = useQueryState("product.days", 28, true);
+  const [focus] = useQueryState<{ section: string; rev: number } | null>("product.focus", null, true);
   const [sum, setSum] = useState<ProductSummary | null>(null);
   const [err, setErr] = useState("");
   const running = status?.state === "running";
+
+  const scrollToSection = (section: string) => {
+    const el = document.getElementById(`product-${site.id}-${section}`);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  useEffect(() => {
+    if (!active || !focus?.section) return;
+    const t = setTimeout(() => scrollToSection(focus.section), 80);
+    return () => clearTimeout(t);
+  }, [active, focus?.section, focus?.rev, sum]);
 
   const [loading, setLoading] = useState(true);
   const [rev, setRev] = useState(0);
@@ -100,10 +111,20 @@ export function ProductPage({ site, status, paused }: { site: Site; status?: Syn
         )}
         {sum && hasData && (
           <>
-            {sum.tiles.length > 0 && <div className={"kpis" + stale}>{sum.tiles.map((t) => <TileKpi key={t.label} t={t} />)}</div>}
-            {(resources.includes("people") || resources.includes("events")) && <UsersSection sum={sum} siteId={site.id} stale={stale} />}
-            {resources.includes("errors") && <ErrorsSection siteId={site.id} days={days} rev={rev + (status?.at ?? 0)} />}
-            {resources.includes("requests") && <RequestsSection siteId={site.id} days={days} rev={rev + (status?.at ?? 0)} />}
+            {sum.tiles.length > 0 && (
+              <div className={"kpis" + stale}>
+                {sum.tiles.map((t) => (
+                  <TileKpi
+                    key={t.label}
+                    t={t}
+                    onOpen={() => scrollToSection(t.metric === "errors" ? "errors" : t.metric === "rate5xx" ? "requests" : "users")}
+                  />
+                ))}
+              </div>
+            )}
+            {(resources.includes("people") || resources.includes("events")) && <div id={`product-${site.id}-users`} className="kw-msg"><UsersSection sum={sum} siteId={site.id} stale={stale} onOpenOutreach={onOpenOutreach} /></div>}
+            {resources.includes("errors") && <div id={`product-${site.id}-errors`} className="kw-msg"><ErrorsSection site={site} siteId={site.id} days={days} rev={rev + (status?.at ?? 0)} /></div>}
+            {resources.includes("requests") && <div id={`product-${site.id}-requests`} className="kw-msg"><RequestsSection site={site} siteId={site.id} days={days} rev={rev + (status?.at ?? 0)} /></div>}
             {resources.includes("ai") && <AISection siteId={site.id} days={days} rev={rev + (status?.at ?? 0)} />}
             {!resources.includes("people") && (
               <p className="src-note kw-msg">这个 token 没有「用户和事件」权限，所以没有新增用户、活跃用户和事件。</p>
@@ -115,7 +136,7 @@ export function ProductPage({ site, status, paused }: { site: Site; status?: Syn
   );
 }
 
-function UsersSection({ sum, siteId, stale }: { sum: ProductSummary; siteId: number; stale: string }) {
+function UsersSection({ sum, siteId, stale, onOpenOutreach }: { sum: ProductSummary; siteId: number; stale: string; onOpenOutreach?: () => void }) {
   const [metric, setMetric] = useQueryState<"active" | "new">("users.metric", sum.activeDaily.some((d) => d.value > 0) ? "active" : "new");
   const [type, setType] = useQueryState("events.type", "");
   const [events, setEvents] = useState<ProductEvents | null>(null);
@@ -140,6 +161,11 @@ function UsersSection({ sum, siteId, stale }: { sum: ProductSummary; siteId: num
             <div className="chart-sub">产品数据 · {w.from} 至 {w.to}，对比 {w.prevFrom} 至 {w.prevTo}</div>
           </div>
           <div className="legend">
+            {onOpenOutreach && (
+              <button className="btn btn-xs primary" onClick={onOpenOutreach}>
+                去外联触达新注册用户 →
+              </button>
+            )}
             <div className="seg">
               <button className={metric === "active" ? "on" : ""} onClick={() => setMetric("active")}>活跃</button>
               <button className={metric === "new" ? "on" : ""} onClick={() => setMetric("new")}>新增</button>
@@ -191,10 +217,11 @@ function UsersSection({ sum, siteId, stale }: { sum: ProductSummary; siteId: num
   );
 }
 
-function ErrorsSection({ siteId, days, rev }: { siteId: number; days: number; rev?: number }) {
+function ErrorsSection({ site, siteId, days, rev }: { site: Site; siteId: number; days: number; rev?: number }) {
   const [all, setAll] = useQueryState("errors.allReleases", false);
   const [data, setData] = useState<ProductErrors | null>(null);
   const [open, setOpen] = useQueryState<string | null>("errors.open", null);
+  const [copiedId, setCopiedId] = useState("");
   const [err, setErr] = useState("");
   useEffect(() => {
     let live = true;
@@ -225,13 +252,34 @@ function ErrorsSection({ siteId, days, rev }: { siteId: number; days: number; re
       )}
       {err && <p className="error">{err}</p>}
       <table className="qtable">
-        <thead><tr><th>级别</th><th>错误</th><th>代码位置</th><th className="num">这段时间</th><th className="num">累计</th><th className="num">最近发生</th><th>最近版本</th></tr></thead>
+        <thead><tr><th>级别</th><th>错误</th><th>代码位置</th><th className="num">这段时间</th><th className="num">累计</th><th className="num">最近发生</th><th>最近版本</th><th className="num">飞轮</th></tr></thead>
         <tbody>
           {data?.errors.map((e) => (
-            <ErrorRow key={e.id} e={e} siteId={siteId} open={open === e.id} onToggle={() => setOpen(open === e.id ? null : e.id)} />
+            <ErrorRow
+              key={e.id}
+              e={e}
+              site={site}
+              siteId={siteId}
+              open={open === e.id}
+              copied={copiedId === e.id}
+              onCopy={() => {
+                const prompt = [
+                  `请使用本地 sitemoment MCP 修复站点 ${site.host} 的线上错误：`,
+                  site.repoPath ? `本地代码仓库：${site.repoPath}` : "",
+                  `错误：${e.message || e.type}（最近 ${e.recent} 次，位置：${codeLocation(e.file, e.line)}，路由：${e.route || "—"}）`,
+                  `步骤：1) 调用 sm_item(site="${site.host}", id="error:${e.id}") 读取脱敏样本与调用栈；2) 定位源码修复并补回归测试；3) 汇报修改与验证结果。`,
+                ].filter(Boolean).join("\n");
+                void copyText(prompt).then(() => {
+                  setCopiedId(e.id);
+                  setTimeout(() => setCopiedId((cur) => (cur === e.id ? "" : cur)), 2000);
+                  api.recordDispatch?.(siteId, `${siteId}:error:${e.id}`, "error", e.message || e.type, e.recent).catch(() => {});
+                });
+              }}
+              onToggle={() => setOpen(open === e.id ? null : e.id)}
+            />
           ))}
           {data && data.errors.length === 0 && (
-            <tr><td colSpan={7} className="src-note">{data.allReleases ? "这段时间没有错误。" : "当前版本这段时间没有错误。"}</td></tr>
+            <tr><td colSpan={8} className="src-note">{data.allReleases ? "这段时间没有错误。" : "当前版本这段时间没有错误。"}</td></tr>
           )}
         </tbody>
       </table>
@@ -239,7 +287,7 @@ function ErrorsSection({ siteId, days, rev }: { siteId: number; days: number; re
   );
 }
 
-function ErrorRow({ e, siteId, open, onToggle }: { e: ProductErrorStat; siteId: number; open: boolean; onToggle: () => void }) {
+function ErrorRow({ e, siteId, open, copied, onCopy, onToggle }: { e: ProductErrorStat; site: Site; siteId: number; open: boolean; copied: boolean; onCopy: () => void; onToggle: () => void }) {
   return (
     <>
       <tr className={"click" + (open ? " on" : "")} onClick={onToggle}>
@@ -253,8 +301,13 @@ function ErrorRow({ e, siteId, open, onToggle }: { e: ProductErrorStat; siteId: 
         <td className="num">{fmtInt(e.total)}</td>
         <td className="num mono">{e.lastSeen ? fmtDateTime(e.lastSeen) : "—"}</td>
         <td className="mono">{e.lastRelease || "—"}</td>
+        <td className="num" onClick={(ev) => ev.stopPropagation()}>
+          <button className="btn btn-xs primary" onClick={onCopy}>
+            {copied ? "已复制 ✓" : "📋 派给 AI"}
+          </button>
+        </td>
       </tr>
-      {open && <tr className="detail-row"><td colSpan={7}><ErrorDetailView siteId={siteId} id={e.id} /></td></tr>}
+      {open && <tr className="detail-row"><td colSpan={8}><ErrorDetailView siteId={siteId} id={e.id} /></td></tr>}
     </>
   );
 }
@@ -297,9 +350,10 @@ function ErrorDetailView({ siteId, id }: { siteId: number; id: string }) {
   );
 }
 
-function RequestsSection({ siteId, days, rev }: { siteId: number; days: number; rev?: number }) {
+function RequestsSection({ site, siteId, days, rev }: { site: Site; siteId: number; days: number; rev?: number }) {
   const [order, setOrder] = useQueryState<"5xx" | "p95">("requests.order", "5xx");
   const [data, setData] = useState<ProductRequests | null>(null);
+  const [copiedRoute, setCopiedRoute] = useState("");
   const [err, setErr] = useState("");
   useEffect(() => {
     let live = true;
@@ -323,7 +377,7 @@ function RequestsSection({ siteId, days, rev }: { siteId: number; days: number; 
       <table className="qtable">
         <thead>
           <tr><th>路由</th><th className="num">请求</th><th className="num">4xx</th><th className="num">5xx</th><th className="num">5xx 比例</th>
-            <th className="num">平均</th><th className="num">p95</th><th className="num">最慢一天 p95</th><th className="num">最大</th></tr>
+            <th className="num">平均</th><th className="num">p95</th><th className="num">最慢一天 p95</th><th className="num">最大</th><th className="num">飞轮</th></tr>
         </thead>
         <tbody>
           {data?.routes.map((r) => (
@@ -337,9 +391,29 @@ function RequestsSection({ siteId, days, rev }: { siteId: number; days: number; 
               <td className="num">{fmtMs(r.p95Ms)}</td>
               <td className="num">{fmtMs(r.worstP95Ms)}</td>
               <td className="num">{fmtMs(r.maxMs)}</td>
+              <td className="num">
+                <button
+                  className="btn btn-xs"
+                  onClick={() => {
+                    const prompt = [
+                      `请使用本地 sitemoment MCP 优化站点 ${site.host} 的接口性能/稳定性：`,
+                      site.repoPath ? `本地代码仓库：${site.repoPath}` : "",
+                      `路由：${r.route}（请求 ${fmtInt(r.total)}，4xx ${fmtInt(r.status4xx)}，5xx ${fmtInt(r.status5xx)} / ${fmtPct(r.rate5xx)}，p95 ${fmtMs(r.p95Ms)}）`,
+                      `步骤：1) 调用 sm_fix_queue(site="${site.host}", kinds=["performance","error"]) 核对路由与关联报错；2) 定位接口 handler 优化慢查询或 5xx 异常并补回归测试。`,
+                    ].filter(Boolean).join("\n");
+                    void copyText(prompt).then(() => {
+                      setCopiedRoute(r.route);
+                      setTimeout(() => setCopiedRoute((cur) => (cur === r.route ? "" : cur)), 2000);
+                      api.recordDispatch?.(siteId, `${siteId}:route:${r.route}`, "performance", r.route, r.status5xx || r.p95Ms).catch(() => {});
+                    });
+                  }}
+                >
+                  {copiedRoute === r.route ? "已复制 ✓" : "📋 派给 AI"}
+                </button>
+              </td>
             </tr>
           ))}
-          {data && data.routes.length === 0 && <tr><td colSpan={9} className="src-note">这段时间没有请求数据。</td></tr>}
+          {data && data.routes.length === 0 && <tr><td colSpan={10} className="src-note">这段时间没有请求数据。</td></tr>}
         </tbody>
       </table>
       </div>

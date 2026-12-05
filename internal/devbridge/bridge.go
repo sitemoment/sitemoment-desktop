@@ -112,6 +112,9 @@ func (b *Bridge) Call(ctx context.Context, client, name string, args map[string]
 		if name == "sm_sites" {
 			out, err = b.sites(ctx, cfg, limit(args))
 			count = countRows(out)
+		} else if name == "sm_matrix_queue" {
+			out, err = b.matrixQueue(ctx, cfg, args)
+			count = countRows(out)
 		} else {
 			site, err = b.ResolveSite(ctx, str(args, "site"))
 			if err == nil && !cfg.allows(site.ID) {
@@ -221,7 +224,10 @@ func (b *Bridge) sites(ctx context.Context, cfg Settings, n int) (any, error) {
 			return nil, e
 		}
 		latest["mxdp"] = v
-		rows = append(rows, map[string]any{"id": s.ID, "host": s.Host, "name": s.Name, "repoPath": s.RepoPath, "sources": map[string]bool{"gsc": s.GSCProperty != "", "ga4": s.GAProperty != "", "bing": s.BingSite != "", "mxdp": s.MXDPBase != ""}, "latest": latest})
+		if cfDay, ce := b.Store.LatestCFDay(ctx, s.ID); ce == nil && cfDay != "" {
+			latest["cf"] = cfDay
+		}
+		rows = append(rows, map[string]any{"id": s.ID, "host": s.Host, "name": s.Name, "repoPath": s.RepoPath, "sources": map[string]bool{"gsc": s.GSCProperty != "", "ga4": s.GAProperty != "", "bing": s.BingSite != "", "mxdp": s.MXDPBase != "", "cf": s.CFZoneID != ""}, "latest": latest})
 		if len(rows) >= n {
 			break
 		}

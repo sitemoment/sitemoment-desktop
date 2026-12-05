@@ -1,7 +1,7 @@
 import type { Site } from "./types";
 
 export type Page =
-  "overview" | "search" | "traffic" | "product" | "outreach" | "keywords" | "health" | "tasks" | "reports" | "site-settings";
+  "overview" | "search" | "traffic" | "product" | "outreach" | "keywords" | "backlinks" | "health" | "skills" | "tasks" | "reports" | "site-settings";
 export type Tab = {
   id: string;
   kind: "site" | "all";
@@ -20,7 +20,9 @@ export const sitePages: [Page, string, string][] = [
   ["product", "◈", "产品"],
   ["outreach", "✉", "外联"],
   ["keywords", "⌕", "关键词"],
+  ["backlinks", "⛓", "外链"],
   ["health", "✚", "体检"],
+  ["skills", "✦", "Skills"],
   ["tasks", "☑", "任务"],
   ["reports", "▤", "报告"],
   ["site-settings", "⚙", "站点设置"],

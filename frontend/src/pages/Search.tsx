@@ -1,11 +1,13 @@
 import { useQueryState } from "../query-state";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { askAgent } from "../agent/ask";
 import { api, errText, onEvent } from "../api";
 import { BindingRequired } from "../navigation";
 import { ClicksChart } from "../components/ClicksChart";
 import { GscKpis } from "../components/KpiRow";
 import { QueriesTable } from "../components/QueriesTable";
-import { fmtInt, fmtPct } from "../format";
+import { UrlInspectorDrawer } from "../components/UrlInspectorDrawer";
+import { expectedCtr, fmtInt, fmtPct } from "../format";
 import { keepGoogleSearch, searchPoints, selectSearchSource } from "../search";
 import { trafficDelta } from "../traffic";
 import type { GoogleSearchSummary, PageStat, ProductWindow, SearchSource, Site, SyncProgress, SyncStatus } from "../types";
@@ -50,6 +52,7 @@ export function SearchPage({ site, status, paused, initialSource = "google", onS
 function GoogleSearchView({ site, status, paused, days }: Props & { days: number }) {
   const [summary, setSummary] = useState<GoogleSearchSummary | null>(null);
   const [metric, setMetric] = useQueryState<"clicks" | "impressions">("Search.metric", "clicks");
+  const [note, setNote] = useState("");
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
   const running = status?.state === "running";
@@ -73,6 +76,12 @@ function GoogleSearchView({ site, status, paused, days }: Props & { days: number
     return () => { live = false; off(); };
   }, [site.id, site.gscProperty, days, status?.at, running]);
 
+  const addKeyword = (query: string) => {
+    api.addKeywords?.(site.id, query, "target")
+      .then(() => setNote(`已将「${query}」加入目标关键词`))
+      .catch((e) => setErr(errText(e)));
+  };
+
   const s = summary?.siteId === site.id && summary.property === site.gscProperty ? summary : null;
   const w = s?.window;
   const stale = s && w?.days !== days ? " stale" : "";
@@ -80,6 +89,7 @@ function GoogleSearchView({ site, status, paused, days }: Props & { days: number
   const label = metric === "clicks" ? "点击" : "展示";
   return <div className="content" aria-busy={loading}>
     {err && <p className="error kw-msg">{err}</p>}
+    {note && <p className="src-note kw-msg" role="status">{note}</p>}
     {message && <p className="src-note kw-msg" role="status">{message}</p>}
     {stale && <p className="src-note kw-msg">正在读取最近 {days} 天，下面暂显示 {w?.days} 天的数据。</p>}
     {!w?.to ? <div className="empty">{message || (loading ? "正在读取本机 Search Console 数据…" : err ? "未能读取 Search Console 数据，请稍后重试。" : "还没有 Search Console 数据，点「立即同步」。")}</div> : s && <>
@@ -93,28 +103,93 @@ function GoogleSearchView({ site, status, paused, days }: Props & { days: number
         <ClicksChart key={`${metric}-${w.days}`} cur={searchPoints(s.daily, metric)} prev={searchPoints(s.prevDaily, metric)} label={`Google 每日${label}`} />
       </section>
       <section className={"panel" + stale}>
-        <h2>查询词 <span className="mono">前 50 个，按点击</span></h2>
-        <div className="table-wrap"><QueriesTable rows={s.queries} to={s.newestDay} /></div>
+        <h2>查询词 <span className="mono">前 {s.queries.length} 个</span></h2>
+        <QueriesTable rows={s.queries} to={s.newestDay} siteId={site.id} host={site.host} onAddKeyword={addKeyword} />
       </section>
-      <GooglePagesTable rows={s.pages} window={w} stale={stale} />
+      <GooglePagesTable site={site} rows={s.pages} window={w} stale={stale} />
       <p className="src-note kw-msg">来自 Google Search Console（网页搜索），截至 {s.newestDay}，保存在本机。</p>
     </>}
   </div>;
 }
 
-function GooglePagesTable({ rows, window: w, stale }: { rows: PageStat[]; window: ProductWindow; stale: string }) {
+type PageSortKey = "clicks" | "impressions" | "ctr" | "position" | "delta";
+
+function GooglePagesTable({ site, rows, window: w, stale }: { site: Site; rows: PageStat[]; window: ProductWindow; stale: string }) {
+  const [view, setView] = useState<"all" | "up" | "decay" | "low_ctr">("all");
+  const [q, setQ] = useState("");
+  const [inspecting, setInspecting] = useState<string | null>(null);
+  const [sort, setSort] = useState<{ key: PageSortKey; desc: boolean }>({ key: "clicks", desc: true });
+
+  const filtered = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (needle && !r.page.toLowerCase().includes(needle)) return false;
+      if (view === "up") return r.clicks > r.prevClicks;
+      if (view === "decay") return r.prevClicks >= 3 && r.clicks < r.prevClicks;
+      if (view === "low_ctr") return r.position > 0 && r.position <= 10 && r.impressions >= 30 && r.ctr < expectedCtr(r.position) * 0.55;
+      return true;
+    }).sort((a, b) => {
+      const val = (r: PageStat) => sort.key === "delta" ? r.clicks - r.prevClicks : r[sort.key];
+      const diff = val(a) - val(b);
+      if (diff === 0) return a.page.localeCompare(b.page);
+      return sort.desc ? -diff : diff;
+    });
+  }, [rows, view, q, sort]);
+
+  const flip = (key: PageSortKey) => setSort((s) => s.key === key ? { key, desc: !s.desc } : { key, desc: key !== "position" });
+  const mark = (key: PageSortKey) => sort.key === key ? <span className="sort-mark">{sort.desc ? "↓" : "↑"}</span> : null;
+
   return <section className={"panel" + stale}>
-    <h2>页面 <span className="mono">前 50 个，按点击</span></h2>
-    <div className="table-wrap"><table className="qtable">
-      <thead><tr><th>页面</th><th className="num">点击</th><th className="num">展示</th><th className="num">CTR</th><th className="num">平均排名</th><th className="num">点击较上期变化</th></tr></thead>
-      <tbody>{rows.map((r) => {
+    <h2>页面 <span className="mono">前 {rows.length} 个</span></h2>
+    {rows.length > 0 && (
+      <div className="panel-bar">
+        <div className="seg" role="group" aria-label="页面筛选">
+          {([
+            ["all", `全部 (${rows.length})`],
+            ["low_ctr", "高曝光低 CTR"],
+            ["decay", "点击下滑"],
+            ["up", "点击增长"],
+          ] as const).map(([k, label]) => (
+            <button key={k} className={view === k ? "on" : ""} onClick={() => setView(k)}>{label}</button>
+          ))}
+        </div>
+        <input className="input search-in" placeholder="筛选页面网址…" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+    )}
+    <div className="table-wrap"><table className="qtable ptable">
+      <thead><tr>
+        <th>页面</th>
+        <th className={"num sortable" + (sort.key === "clicks" ? " on" : "")} onClick={() => flip("clicks")}>点击{mark("clicks")}</th>
+        <th className={"num sortable" + (sort.key === "impressions" ? " on" : "")} onClick={() => flip("impressions")}>展示{mark("impressions")}</th>
+        <th className={"num sortable" + (sort.key === "ctr" ? " on" : "")} onClick={() => flip("ctr")}>CTR{mark("ctr")}</th>
+        <th className={"num sortable" + (sort.key === "position" ? " on" : "")} onClick={() => flip("position")}>平均排名{mark("position")}</th>
+        <th className={"num sortable" + (sort.key === "delta" ? " on" : "")} onClick={() => flip("delta")}>点击较上期变化{mark("delta")}</th>
+        <th className="num">操作</th>
+      </tr></thead>
+      <tbody>{filtered.map((r) => {
         const d = trafficDelta(r.clicks, r.prevClicks);
+        const isLowCtr = r.position > 0 && r.position <= 10 && r.impressions >= 30 && r.ctr < expectedCtr(r.position) * 0.55;
         return <tr key={r.page}>
-          <td className="mono url-cell" title={r.page}>{r.page}</td><td className="num">{fmtInt(r.clicks)}</td><td className="num">{fmtInt(r.impressions)}</td><td className="num">{fmtPct(r.ctr)}</td><td className="num">{r.impressions ? r.position.toFixed(1) : "—"}</td>
+          <td className="mono url-cell" title={r.page}>
+            <button className="link" style={{ textAlign: "left" }} onClick={() => setInspecting(r.page)}>{r.page}</button>
+            {isLowCtr && <span className="badge badge-warn">低CTR</span>}
+          </td>
+          <td className="num">{fmtInt(r.clicks)}</td>
+          <td className="num">{fmtInt(r.impressions)}</td>
+          <td className={"num" + (isLowCtr ? " st-warn" : "")}>{fmtPct(r.ctr)}</td>
+          <td className="num">{r.impressions ? r.position.toFixed(1) : "—"}</td>
           <td className="num" title={`上期 ${w.prevFrom} 至 ${w.prevTo}：${fmtInt(r.prevClicks)} 点击`}>{d ? <span className={"chg " + (d.up ? "up" : "down")}>{d.text}</span> : "—"}</td>
+          <td className="num row-ops">
+            <button className="btn btn-xs" onClick={() => setInspecting(r.page)}>全景</button>
+            <button className="btn btn-xs" onClick={() => askAgent({
+              siteId: site.id,
+              prompt: `页面 ${r.page} 在最近 ${w.days} 天获得 ${fmtInt(r.clicks)} 点击（上期 ${fmtInt(r.prevClicks)}）、${fmtInt(r.impressions)} 展示、CTR ${fmtPct(r.ctr)}、平均排名 ${r.position.toFixed(1)}。请抓取该页面并结合本机 GSC / GA4 数据，给出提升点击率、排名与停留时长的具体优化方案（含 3 组新 Title/Description）。`,
+            })}>诊断</button>
+          </td>
         </tr>;
-      })}{rows.length === 0 && <tr><td colSpan={6} className="src-note">这段时间没有页面数据，可能仍在同步。</td></tr>}</tbody>
+      })}{filtered.length === 0 && <tr><td colSpan={7} className="src-note">{rows.length === 0 ? "这段时间没有页面数据，可能仍在同步。" : "当前筛选条件下没有匹配的页面。"}</td></tr>}</tbody>
     </table></div>
-    <p className="src-note">平均排名按展示加权；点击变化与 {w.prevFrom} 至 {w.prevTo} 比较。查询词、页面与每日汇总分别提供，合计可能不同。</p>
+    <p className="src-note">点击任意页面网址可打开跨源「URL 全景诊断」（聚合 GSC + GA4 停留 + PageSpeed + 体检），并一键派给本地 AI。平均排名按展示加权；点击变化与 {w.prevFrom} 至 {w.prevTo} 比较。</p>
+    <UrlInspectorDrawer siteId={site.id} url={inspecting} days={w.days} onClose={() => setInspecting(null)} />
   </section>;
 }

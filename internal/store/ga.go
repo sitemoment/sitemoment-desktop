@@ -12,15 +12,18 @@ import (
 type GARow struct {
 	Day, Dim                                    string
 	Sessions, Users, EngagedSessions, KeyEvents float64
+	EngagementSeconds, PageViews                float64
 }
 
 // GATotals sums the "date" slice. Users are added up per day, so they are
 // not unique users over the period.
 type GATotals struct {
-	Sessions        float64 `json:"sessions"`
-	Users           float64 `json:"users"`
-	EngagedSessions float64 `json:"engagedSessions"`
-	KeyEvents       float64 `json:"keyEvents"`
+	Sessions          float64 `json:"sessions"`
+	Users             float64 `json:"users"`
+	EngagedSessions   float64 `json:"engagedSessions"`
+	KeyEvents         float64 `json:"keyEvents"`
+	EngagementSeconds float64 `json:"engagementSeconds"`
+	PageViews         float64 `json:"pageViews"`
 }
 
 // DayValue is one day's value of one metric.
@@ -40,15 +43,16 @@ func (s *Store) ReplaceGA(ctx context.Context, siteID int64, slice, from, throug
 		if _, err := tx.ExecContext(ctx, "DELETE FROM ga_facts WHERE site_id = ? AND slice = ? AND day BETWEEN ? AND ?", siteID, slice, from, through); err != nil {
 			return err
 		}
-		ins, err := tx.PrepareContext(ctx, "INSERT INTO ga_facts (site_id, slice, day, dim, sessions, users, engaged_sessions, key_events) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "+
+		ins, err := tx.PrepareContext(ctx, "INSERT INTO ga_facts (site_id, slice, day, dim, sessions, users, engaged_sessions, key_events, engagement_seconds, page_views) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "+
 			"ON CONFLICT(site_id, slice, day, dim) DO UPDATE SET sessions = excluded.sessions, users = excluded.users, "+
-			"engaged_sessions = excluded.engaged_sessions, key_events = excluded.key_events")
+			"engaged_sessions = excluded.engaged_sessions, key_events = excluded.key_events, "+
+			"engagement_seconds = excluded.engagement_seconds, page_views = excluded.page_views")
 		if err != nil {
 			return err
 		}
 		defer ins.Close()
 		for _, r := range rows {
-			if _, err := ins.ExecContext(ctx, siteID, slice, r.Day, r.Dim, r.Sessions, r.Users, r.EngagedSessions, r.KeyEvents); err != nil {
+			if _, err := ins.ExecContext(ctx, siteID, slice, r.Day, r.Dim, r.Sessions, r.Users, r.EngagedSessions, r.KeyEvents, r.EngagementSeconds, r.PageViews); err != nil {
 				return err
 			}
 		}
@@ -60,9 +64,9 @@ func (s *Store) ReplaceGA(ctx context.Context, siteID int64, slice, from, throug
 func (s *Store) GATotals(ctx context.Context, siteID int64, from, to string) (GATotals, error) {
 	var t GATotals
 	err := s.db.QueryRowContext(ctx,
-		"SELECT COALESCE(SUM(sessions), 0), COALESCE(SUM(users), 0), COALESCE(SUM(engaged_sessions), 0), COALESCE(SUM(key_events), 0) "+
+		"SELECT COALESCE(SUM(sessions), 0), COALESCE(SUM(users), 0), COALESCE(SUM(engaged_sessions), 0), COALESCE(SUM(key_events), 0), COALESCE(SUM(engagement_seconds), 0), COALESCE(SUM(page_views), 0) "+
 			"FROM ga_facts WHERE site_id = ? AND slice = 'date' AND day BETWEEN ? AND ?", siteID, from, to).
-		Scan(&t.Sessions, &t.Users, &t.EngagedSessions, &t.KeyEvents)
+		Scan(&t.Sessions, &t.Users, &t.EngagedSessions, &t.KeyEvents, &t.EngagementSeconds, &t.PageViews)
 	return t, err
 }
 
@@ -72,17 +76,40 @@ func (s *Store) GADaily(ctx context.Context, siteID int64, from, to string) ([]D
 	return s.dayValues(ctx, "SELECT day, sessions FROM ga_facts WHERE site_id = ? AND slice = 'date' AND day BETWEEN ? AND ? ORDER BY day", siteID, from, to)
 }
 
+// GADailyMetric returns a daily series for metric ("sessions", "avgEngagementSeconds", "engagementRate", "pageViews") over [from, to].
+func (s *Store) GADailyMetric(ctx context.Context, siteID int64, metric, from, to string) ([]DayValue, error) {
+	var expr string
+	switch metric {
+	case "sessions":
+		expr = "sessions"
+	case "avgEngagementSeconds":
+		expr = "COALESCE(engagement_seconds / NULLIF(sessions, 0), 0)"
+	case "engagementRate":
+		expr = "COALESCE(engaged_sessions / NULLIF(sessions, 0), 0)"
+	case "pageViews":
+		expr = "page_views"
+	default:
+		return nil, fmt.Errorf("%w: %s", ErrBadQuery, metric)
+	}
+	return s.dayValues(ctx, "SELECT day, "+expr+" FROM ga_facts WHERE site_id = ? AND slice = 'date' AND day BETWEEN ? AND ? ORDER BY day", siteID, from, to)
+}
+
 // GATrafficRow compares one landing page or channel across two periods.
 // Users are sums of daily counts, not distinct users over the period.
 type GATrafficRow struct {
-	Key             string  `json:"key"`
-	Sessions        float64 `json:"sessions"`
-	Users           float64 `json:"users"`
-	EngagedSessions float64 `json:"engagedSessions"`
-	KeyEvents       float64 `json:"keyEvents"`
-	PrevSessions    float64 `json:"prevSessions"`
-	EngagementRate  float64 `json:"engagementRate"`
-	Share           float64 `json:"share"`
+	Key                  string  `json:"key"`
+	Sessions             float64 `json:"sessions"`
+	Users                float64 `json:"users"`
+	EngagedSessions      float64 `json:"engagedSessions"`
+	KeyEvents            float64 `json:"keyEvents"`
+	EngagementSeconds    float64 `json:"engagementSeconds"`
+	AvgEngagementSeconds float64 `json:"avgEngagementSeconds"`
+	PageViews            float64 `json:"pageViews"`
+	ViewsPerSession      float64 `json:"viewsPerSession"`
+	PrevSessions         float64 `json:"prevSessions"`
+	EngagementRate       float64 `json:"engagementRate"`
+	BounceRate           float64 `json:"bounceRate"`
+	Share                float64 `json:"share"`
 }
 
 // GATraffic compares dimensions before limiting the result, so a previous
@@ -98,6 +125,8 @@ func (s *Store) GATraffic(ctx context.Context, siteID int64, slice, from, to, pr
 		SUM(CASE WHEN day BETWEEN ? AND ? THEN users ELSE 0 END),
 		SUM(CASE WHEN day BETWEEN ? AND ? THEN engaged_sessions ELSE 0 END),
 		SUM(CASE WHEN day BETWEEN ? AND ? THEN key_events ELSE 0 END),
+		SUM(CASE WHEN day BETWEEN ? AND ? THEN engagement_seconds ELSE 0 END),
+		SUM(CASE WHEN day BETWEEN ? AND ? THEN page_views ELSE 0 END),
 		SUM(CASE WHEN day BETWEEN ? AND ? THEN sessions ELSE 0 END)
 		FROM ga_facts WHERE site_id = ? AND slice = ? AND
 		(day BETWEEN ? AND ? OR day BETWEEN ? AND ?)
@@ -105,7 +134,7 @@ func (s *Store) GATraffic(ctx context.Context, siteID int64, slice, from, to, pr
 	if slice == "landing" {
 		query += " LIMIT 50"
 	}
-	rows, err := s.db.QueryContext(ctx, query, from, to, from, to, from, to, from, to,
+	rows, err := s.db.QueryContext(ctx, query, from, to, from, to, from, to, from, to, from, to, from, to,
 		prevFrom, prevTo, siteID, slice, from, to, prevFrom, prevTo)
 	if err != nil {
 		return nil, err
@@ -114,11 +143,14 @@ func (s *Store) GATraffic(ctx context.Context, siteID int64, slice, from, to, pr
 	out := []GATrafficRow{}
 	for rows.Next() {
 		var r GATrafficRow
-		if err := rows.Scan(&r.Key, &r.Sessions, &r.Users, &r.EngagedSessions, &r.KeyEvents, &r.PrevSessions); err != nil {
+		if err := rows.Scan(&r.Key, &r.Sessions, &r.Users, &r.EngagedSessions, &r.KeyEvents, &r.EngagementSeconds, &r.PageViews, &r.PrevSessions); err != nil {
 			return nil, err
 		}
 		if r.Sessions > 0 {
 			r.EngagementRate = r.EngagedSessions / r.Sessions
+			r.BounceRate = max(0, min(1, 1-r.EngagementRate))
+			r.AvgEngagementSeconds = r.EngagementSeconds / r.Sessions
+			r.ViewsPerSession = r.PageViews / r.Sessions
 		}
 		out = append(out, r)
 	}
